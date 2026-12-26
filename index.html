@@ -2694,6 +2694,14 @@
           <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-showSettingsInQuiz"><span>⚙️ Visa inställningsknapp (övning & resultat)</span></span></label>
           <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-adultLockEnabled"><span>🔒 Kräv vuxenlås för inställningar</span></span></label>
         </div>
+        <fieldset style="border:1px solid #94a3b8;border-radius:10px;padding:.5rem;margin:.5rem 0;font-size:.82rem;display:grid;gap:.4rem">
+          <legend>🎆 Nyårsfirande</legend>
+          <label><input type="checkbox" id="ny-on"> Aktiverat</label>
+          <label>Start <input type="datetime-local" id="ny-start"></label>
+          <label>Stopp <input type="datetime-local" id="ny-stop"></label>
+          <div id="ny-status" role="status"></div>
+          <button type="button" id="ny-test" class="touch-btn btn-neutral">Förhandsvisa nästa smäll</button>
+        </fieldset>
         <div style="text-align:right; font-size:0.68rem; color:var(--slate-500); padding:0 0.2rem;">
           <span>Version </span><span id="app-version-label" style="font-weight:700;">v28.4.4.3.6</span>
         </div>
@@ -2971,598 +2979,13 @@
 
 <div id="toast-banner" class="toast-banner hidden"></div>
 
-<script data-fil="multirutan-docx.js">
-/**
- * Multirutan – Word-export (.docx)
- *
- * Ritar färdiga uppgifter till ett Word-dokument och laddar ner det.
- * Känner inte till appens gränssnitt och anropar ingen kod i huvudfilen.
- *
- * MultirutanDocx.download({ sheets, modeName, layout })
- *   sheets:   [{ title, subtitle, tasks: [{ index, n1, n2, prod, taskMode, missingSide, divSide, answer }] }]
- *   modeName: text som beskriver räknesättet
- *   layout:   { cols, showNumbers, numberDirection, showAnswerLine, answerKey, multSign, divSign, gameMode }
- * Kastar ett fel om filen inte kan skapas.
- */
-window.MultirutanDocx = (function () {
-  "use strict";
-
-  let libPromise = null;
-
-  function loadDocxLibrary() {
-    if (window.docx) return Promise.resolve(window.docx);
-    if (libPromise) return libPromise;
-
-    libPromise = new Promise((resolve, reject) => {
-      const sources = [
-        "https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js",
-        "https://unpkg.com/docx@8.5.0/build/index.umd.js"
-      ];
-      let idx = 0;
-      const tryNext = () => {
-        if (idx >= sources.length) {
-          libPromise = null;
-          reject(new Error("Kunde inte ladda Word-biblioteket. Kontrollera internetanslutningen."));
-          return;
-        }
-        const script = document.createElement("script");
-        script.src = sources[idx++];
-        script.async = true;
-        script.onload = () => {
-          if (window.docx) resolve(window.docx);
-          else tryNext();
-        };
-        script.onerror = () => tryNext();
-        document.head.appendChild(script);
-      };
-      tryNext();
-    });
-
-    return libPromise;
-  }
-
-  function getRoundedBoxSvgDataUrl(widthPx, heightPx) {
-    // Skapar en skarp PNG-data-URL via canvas av en rektangel med rundade hörn (Word-kompatibel ImageRun)
-    const scale = 3;
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(widthPx * scale);
-    canvas.height = Math.round(heightPx * scale);
-    const ctx = canvas.getContext("2d");
-    ctx.scale(scale, scale);
-
-    const pad = 1.2;
-    const w = widthPx - pad * 2;
-    const h = heightPx - pad * 2;
-    const r = Math.min(4.2, w * 0.22, h * 0.24);
-
-    ctx.fillStyle = "#FFFFFF";
-    ctx.strokeStyle = "#334155";
-    ctx.lineWidth = 1.6;
-
-    ctx.beginPath();
-    ctx.moveTo(pad + r, pad);
-    ctx.lineTo(pad + w - r, pad);
-    ctx.quadraticCurveTo(pad + w, pad, pad + w, pad + r);
-    ctx.lineTo(pad + w, pad + h - r);
-    ctx.quadraticCurveTo(pad + w, pad + h, pad + w - r, pad + h);
-    ctx.lineTo(pad + r, pad + h);
-    ctx.quadraticCurveTo(pad, pad + h, pad, pad + h - r);
-    ctx.lineTo(pad, pad + r);
-    ctx.quadraticCurveTo(pad, pad, pad + r, pad);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    const dataUrl = canvas.toDataURL("image/png");
-    const binStr = atob(dataUrl.split(",")[1]);
-    const bytes = new Uint8Array(binStr.length);
-    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-    return bytes;
-  }
-
-  function getTaskPrefixPaddingSpaces(task, cfg) {
-    // Extra utfyllnad mellan uppgiftsnummer och tal så likhetstecknen hamnar hyfsat ovanför varandra
-    const idxLen = String(task.index).length;
-    const baseSpaces = idxLen === 1 ? "     " : (idxLen === 2 ? "    " : "   ");
-
-    const effectiveTaskMode = task.taskMode || cfg.gameMode;
-    if (effectiveTaskMode === "factor") {
-      // Svarsrutan tar fast plats i sidled, så vi ger ett fast luftigt avstånd
-      // efter uppgiftsnumret som matchar multiplikation/division
-      const visibleFactor = task.missingSide === "first" ? task.n2 : task.n1;
-      const extraPad = String(visibleFactor).length === 1 ? 3 : 2;
-      return baseSpaces + " ".repeat(extraPad);
-    }
-
-    let leftChars = 0;
-    if (effectiveTaskMode === "division") {
-      const divisor = task.divSide === "first" ? task.n1 : task.n2;
-      leftChars = String(task.prod).length + 3 + String(divisor).length;
-    } else {
-      leftChars = String(task.n1).length + 3 + String(task.n2).length;
-    }
-
-    // Mål: vänsterledet + extra mellanslag landar runt ~8 teckenbredder
-    const extraPad = Math.max(0, 8 - leftChars);
-    return baseSpaces + " ".repeat(extraPad);
-  }
-
-  function buildWorksheetTaskCellChildren(task, cfg, { fontSize, numSize, compact, showNumbers, docx }) {
-    const {
-      Paragraph, TextRun, Table, TableRow, TableCell,
-      WidthType, BorderStyle, AlignmentType, ImageRun
-    } = docx;
-
-    const ms = cfg.multSign;
-    const ansLine = compact ? "____" : "______";
-    const numText = showNumbers ? `${task.index}.${getTaskPrefixPaddingSpaces(task, cfg)}` : "";
-
-    const buildAnswerLineRuns = (eqPrefix = "= ") => {
-      const showLine = cfg.showAnswerLine !== false;
-      const runs = [
-        new TextRun({ text: showLine ? eqPrefix : eqPrefix.trimEnd(), bold: true, size: fontSize, font: "Calibri", color: "0F172A" })
-      ];
-      if (showLine) {
-        runs.push(new TextRun({
-          text: ansLine,
-          bold: false,
-          size: Math.max(16, fontSize - 2),
-          font: "Calibri",
-          color: "475569"
-        }));
-      }
-      return runs;
-    };
-
-    const effectiveTaskMode = task.taskMode || cfg.gameMode;
-    // 1. DIVISION MED VÅGRÄTT BRÅKSTRECK (täljare ovanför nämnare)
-    if (effectiveTaskMode === "division" && cfg.divSign === "frac") {
-      const divisor = task.divSide === "first" ? task.n1 : task.n2;
-      const fracFontSize = Math.max(17, fontSize - 2);
-      const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-      const fracBarBorder = { style: BorderStyle.SINGLE, size: 6, color: "1E293B" };
-      const fracColWidth = compact ? 340 : 390;
-
-      const fracTable = new Table({
-        width: { size: fracColWidth, type: WidthType.DXA },
-        borders: {
-          top: noBorder,
-          bottom: noBorder,
-          left: noBorder,
-          right: noBorder,
-          insideVertical: noBorder,
-          insideHorizontal: fracBarBorder
-        },
-        rows: [
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: fracColWidth, type: WidthType.DXA },
-                borders: { top: noBorder, left: noBorder, right: noBorder, bottom: fracBarBorder },
-                margins: { top: 0, bottom: 12, left: 10, right: 10 },
-                children: [
-                  new Paragraph({
-                    alignment: AlignmentType.CENTER,
-                    spacing: { before: 0, after: 0 },
-                    children: [
-                      new TextRun({ text: String(task.prod), bold: true, size: fracFontSize, font: "Calibri", color: "0F172A" })
-                    ]
-                  })
-                ]
-              })
-            ]
-          }),
-          new TableRow({
-            children: [
-              new TableCell({
-                width: { size: fracColWidth, type: WidthType.DXA },
-                borders: { top: fracBarBorder, left: noBorder, right: noBorder, bottom: noBorder },
-                margins: { top: 12, bottom: 0, left: 10, right: 10 },
-                children: [
-                  new Paragraph({
-                    alignment: AlignmentType.CENTER,
-                    spacing: { before: 0, after: 0 },
-                    children: [
-                      new TextRun({ text: String(divisor), bold: true, size: fracFontSize, font: "Calibri", color: "0F172A" })
-                    ]
-                  })
-                ]
-              })
-            ]
-          })
-        ]
-      });
-
-      // Inbäddad 1-radig tabell så nummer, bråkuppställning och "= ______" hamnar snyggt på samma linje
-      const outerCells = [];
-      if (showNumbers) {
-        outerCells.push(new TableCell({
-          width: { size: 640, type: WidthType.DXA },
-          verticalAlign: "center",
-          borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-          margins: { top: 0, bottom: 0, left: 0, right: 30 },
-          children: [
-            new Paragraph({
-              spacing: { before: 0, after: 0 },
-              children: [
-                new TextRun({ text: `${task.index}.`, bold: true, size: numSize, font: "Calibri", color: "64748B" })
-              ]
-            })
-          ]
-        }));
-      }
-
-      outerCells.push(new TableCell({
-        width: { size: fracColWidth + 20, type: WidthType.DXA },
-        verticalAlign: "center",
-        borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-        margins: { top: 0, bottom: 0, left: 0, right: 35 },
-        children: [fracTable]
-      }));
-
-      outerCells.push(new TableCell({
-        width: { size: 1500, type: WidthType.DXA },
-        verticalAlign: "center",
-        borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-        margins: { top: 0, bottom: 0, left: 35, right: 0 },
-        children: [
-          new Paragraph({
-            spacing: { before: 0, after: 0 },
-            children: buildAnswerLineRuns("= ")
-          })
-        ]
-      }));
-
-      return [
-        new Table({
-          borders: {
-            top: noBorder,
-            bottom: noBorder,
-            left: noBorder,
-            right: noBorder,
-            insideHorizontal: noBorder,
-            insideVertical: noBorder
-          },
-          rows: [new TableRow({ children: outerCells })]
-        })
-      ];
-    }
-
-    // 2. HITTA FAKTORN MED RUNDAD SVARSRUTA (egen fast kolumn för uppgiftsnumret så Word inte klipper mellanslag)
-    if (effectiveTaskMode === "factor") {
-      const boxW = compact ? 30 : 35;
-      const boxH = compact ? 23 : 27;
-      const boxBytes = getRoundedBoxSvgDataUrl(boxW, boxH);
-      const noBorder = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
-
-      const makeBoxCell = () => new TableCell({
-        verticalAlign: "center",
-        borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-        margins: { top: 45, bottom: 0, left: 10, right: 10 },
-        children: [
-          new Paragraph({
-            spacing: { before: 0, after: 0 },
-            children: [
-              new ImageRun({
-                data: boxBytes,
-                transformation: { width: boxW, height: boxH }
-              })
-            ]
-          })
-        ]
-      });
-
-      const makeTextCell = (txt, sz, col, padLeft = 0, padRight = 0, widthDxa = null) => {
-        const cellOpts = {
-          verticalAlign: "center",
-          borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-          margins: { top: 0, bottom: 0, left: padLeft, right: padRight },
-          children: [
-            new Paragraph({
-              spacing: { before: 0, after: 0 },
-              children: [
-                new TextRun({ text: txt, bold: true, size: sz, font: "Calibri", color: col })
-              ]
-            })
-          ]
-        };
-        if (widthDxa) {
-          cellOpts.width = { size: widthDxa, type: WidthType.DXA };
-        }
-        return new TableCell(cellOpts);
-      };
-
-      const rowCells = [];
-      if (showNumbers) {
-        const numColWidth = compact ? 420 : 520;
-        rowCells.push(makeTextCell(`${task.index}.`, numSize, "64748B", 0, 40, numColWidth));
-      }
-
-      if (task.missingSide === "first") {
-        rowCells.push(makeBoxCell());
-        rowCells.push(makeTextCell(` ${ms} ${task.n2} = ${task.prod}`, fontSize, "0F172A", 20, 0));
-      } else {
-        rowCells.push(makeTextCell(`${task.n1} ${ms} `, fontSize, "0F172A", 0, 20));
-        rowCells.push(makeBoxCell());
-        rowCells.push(makeTextCell(` = ${task.prod}`, fontSize, "0F172A", 20, 0));
-      }
-
-      return [
-        new Table({
-          borders: {
-            top: noBorder,
-            bottom: noBorder,
-            left: noBorder,
-            right: noBorder,
-            insideHorizontal: noBorder,
-            insideVertical: noBorder
-          },
-          rows: [new TableRow({ children: rowCells })]
-        })
-      ];
-    }
-
-    // 3. STANDARD MULTIPLIKATION & INLINE-DIVISION (÷ eller /)
-    const leftExpr = effectiveTaskMode === "division"
-      ? `${task.prod} ${cfg.divSign === "frac" ? "/" : cfg.divSign} ${task.divSide === "first" ? task.n1 : task.n2} `
-      : `${task.n1} ${ms} ${task.n2} `;
-    const runs = [];
-    if (showNumbers) {
-      runs.push(new TextRun({
-        text: numText,
-        bold: true,
-        size: numSize,
-        font: "Calibri",
-        color: "64748B"
-      }));
-    }
-    runs.push(new TextRun({
-      text: leftExpr,
-      bold: true,
-      size: fontSize,
-      font: "Calibri",
-      color: "0F172A"
-    }));
-    runs.push(...buildAnswerLineRuns("= "));
-
-    return [
-      new Paragraph({
-        spacing: { before: 0, after: 0 },
-        children: runs
-      })
-    ];
-  }
-
-  async function download({ sheets, modeName, layout }) {
-  const docx = await loadDocxLibrary();
-  const {
-    Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
-    WidthType, BorderStyle, AlignmentType, PageBreak
-  } = docx;
-
-  const cols = Math.min(5, Math.max(2, Number(layout.cols) || 3));
-  const noBorders = {
-    top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-    bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-    left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-    right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }
-  };
-
-  const children = [];
-
-  sheets.forEach((sheet, sIdx) => {
-    if (sIdx > 0) {
-      children.push(new Paragraph({ children: [new PageBreak()] }));
-    }
-
-    // Kompakt rubrik + namn/datum-fält i en osynlig 2-kolumnstabell
-    const headerTable = new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      borders: {
-        top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        insideHorizontal: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        insideVertical: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        bottom: { style: BorderStyle.SINGLE, size: 8, color: "94A3B8" }
-      },
-      rows: [
-        new TableRow({
-          children: [
-            new TableCell({
-              width: { size: 62, type: WidthType.PERCENTAGE },
-              borders: noBorders,
-              margins: { bottom: 80 },
-              children: [
-                new Paragraph({
-                  spacing: { after: 30 },
-                  children: [
-                    new TextRun({ text: sheet.title, bold: true, size: 28, font: "Calibri", color: "0F172A" })
-                  ]
-                }),
-                new Paragraph({
-                  spacing: { after: 0 },
-                  children: [
-                    new TextRun({
-                      text: `${modeName} • ${sheet.subtitle} • ${sheet.tasks.length} uppgifter`,
-                      size: 18,
-                      font: "Calibri",
-                      color: "475569"
-                    })
-                  ]
-                })
-              ]
-            }),
-            new TableCell({
-              width: { size: 38, type: WidthType.PERCENTAGE },
-              borders: noBorders,
-              margins: { bottom: 80 },
-              children: [
-                new Paragraph({
-                  alignment: AlignmentType.RIGHT,
-                  spacing: { after: 60 },
-                  children: [
-                    new TextRun({ text: "Namn: ______________________", size: 20, font: "Calibri", color: "334155" })
-                  ]
-                }),
-                new Paragraph({
-                  alignment: AlignmentType.RIGHT,
-                  spacing: { after: 0 },
-                  children: [
-                    new TextRun({ text: "Datum: ____________", size: 20, font: "Calibri", color: "334155" })
-                  ]
-                })
-              ]
-            })
-          ]
-        })
-      ]
-    });
-    children.push(headerTable);
-    children.push(new Paragraph({ spacing: { before: 80, after: 40 }, children: [] }));
-
-    // Kompakt tabell med 2–5 kolumner och lodrät uppgiftsnumrering (kolumnvis nedåt)
-    const isCompactCols = cols >= 4;
-    const showNumbers = layout.showNumbers !== false;
-    const numRows = Math.ceil(sheet.tasks.length / cols);
-    const isDense = numRows > 20 || cols === 5;
-    const fontSize = cols === 5 ? 19 : (cols === 4 ? 20 : (isDense ? 22 : 24));
-    const numSize = cols >= 4 ? 15 : (isDense ? 17 : 18);
-
-    // Extra vertikalt avstånd för multiplikation och "hitta faktorn" så det blir luftigt och välbalanserat på A4
-    const isFracDiv = layout.gameMode === "division" && layout.divSign === "frac";
-    const basePadY = isDense ? 54 : 78;
-    const cellPadY = isFracDiv
-      ? (isDense ? 34 : 52)
-      : (layout.gameMode === "multiply" || layout.gameMode === "factor" ? basePadY + 42 : basePadY + 26);
-    const cellPadX = cols >= 4 ? 20 : 34;
-    const colWidthPct = Math.floor(100 / cols);
-
-    const isHorizontalNum = layout.numberDirection === "horizontal";
-    const taskRows = [];
-    for (let r = 0; r < numRows; r++) {
-      const rowCells = [];
-      for (let c = 0; c < cols; c++) {
-        const taskIdx = isHorizontalNum ? (r * cols + c) : (c * numRows + r);
-        const task = sheet.tasks[taskIdx];
-        if (task) {
-          const cellChildren = buildWorksheetTaskCellChildren(task, layout, {
-            fontSize,
-            numSize,
-            compact: isCompactCols,
-            showNumbers,
-            docx
-          });
-          rowCells.push(new TableCell({
-            width: { size: colWidthPct, type: WidthType.PERCENTAGE },
-            verticalAlign: "center",
-            borders: noBorders,
-            margins: { top: cellPadY, bottom: cellPadY, left: cellPadX, right: cellPadX + 12 },
-            children: cellChildren
-          }));
-        } else {
-          rowCells.push(new TableCell({
-            width: { size: colWidthPct, type: WidthType.PERCENTAGE },
-            borders: noBorders,
-            children: [new Paragraph({ children: [] })]
-          }));
-        }
-      }
-      taskRows.push(new TableRow({ cantSplit: true, children: rowCells }));
-    }
-
-    children.push(new Table({
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      borders: {
-        top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        left: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        right: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        insideHorizontal: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
-        insideVertical: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" }
-      },
-      rows: taskRows
-    }));
-
-    // Facit längst ner på bladet om valt
-    if (layout.answerKey === "bottom") {
-      const keyText = sheet.tasks.map(t => `${t.index}. ${t.answer}`).join("   •   ");
-      children.push(new Paragraph({
-        spacing: { before: 140, after: 20 },
-        border: { top: { style: BorderStyle.DASHED, size: 6, color: "94A3B8" } },
-        children: [
-          new TextRun({ text: "Facit: ", bold: true, size: 17, font: "Calibri", color: "475569" }),
-          new TextRun({ text: keyText, size: 17, font: "Calibri", color: "475569" })
-        ]
-      }));
-    }
-  });
-
-  // Separat facitsida i slutet om valt
-  if (layout.answerKey === "page") {
-    children.push(new Paragraph({ children: [new PageBreak()] }));
-    children.push(new Paragraph({
-      spacing: { after: 100 },
-      border: { bottom: { style: BorderStyle.SINGLE, size: 8, color: "94A3B8" } },
-      children: [
-        new TextRun({ text: `Facit – Multirutan (${modeName})`, bold: true, size: 28, font: "Calibri", color: "0F172A" })
-      ]
-    }));
-
-    sheets.forEach(sheet => {
-      const keyText = sheet.tasks.map(t => `${t.index}. ${t.answer}`).join("   •   ");
-      children.push(new Paragraph({
-        spacing: { before: 80, after: 30 },
-        children: [
-          new TextRun({ text: `${sheet.title} (${sheet.subtitle})`, bold: true, size: 21, font: "Calibri", color: "1E293B" })
-        ]
-      }));
-      children.push(new Paragraph({
-        spacing: { after: 80 },
-        children: [
-          new TextRun({ text: keyText, size: 19, font: "Calibri", color: "334155" })
-        ]
-      }));
-    });
-  }
-
-  const doc = new Document({
-    sections: [{
-      properties: {
-        page: {
-          margin: {
-            top: 720,    // 0.5 tum (~12.7 mm) för gott om plats på A4
-            bottom: 720,
-            left: 790,
-            right: 790
-          }
-        }
-      },
-      children
-    }]
-  });
-
-  const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  const dateStr = new Date().toISOString().slice(0, 10);
-  a.href = url;
-  a.download = `Multirutan_ovningsblad_${dateStr}.docx`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-  }
-
-  return { download };
-})();
-</script>
+<script src="multirutan-docx.js"></script>
 <script>
 // ==========================================
 // KONSTANTER, SCHEMA & NIVÅDATA
 // ==========================================
 const QUESTION_MIX_CONFIG = { momentumGainEasier: 0, momentumGainSame: 1.0, momentumGainHarder: 1.0 };
-const APP_VERSION = "5.7.JUL";
+const APP_VERSION = "2.13.0";
 
 // ==========================================
 // RUNTIME: TIMERS & SESSIONSDATA (samlat på ett ställe)
@@ -5423,6 +4846,9 @@ function renderGiftMeter() {
 // SPELVY, FRÅGOR, SVAR & HJÄLP
 // ==========================================
 function setScreen(name) {
+  const nyNewResult = name === "summary" && $("summary-section").classList.contains("hidden");
+  if (nyNewResult) window.nyar?.boom();
+  else if (name !== "summary") window.nyar?.cancel();
   clearCelebrationFireworks();
   if (name !== "summary" || !state.postCalIntro) { state.postCalIntro = false; $("summary-section")?.classList.remove("is-postcal-intro"); restorePostCalRestart(); const more = $("more-questions-btn"); if (more) more.onclick = startExtraQuestions; }
   $("quiz-header").classList.toggle("hidden", name !== "quiz");
@@ -7501,6 +6927,7 @@ function syncPause() {
 }
 
 function restartGame() {
+  window.nyar?.reset();
   refreshSessionId();
   if (typeof state === "object" && state) { state.levelSwitchedOnCurrent = false; state.leveledDownShimmerActive = false; }
   clearTimeout(runtime.nextTimer); clearTimeout(runtime.wrongFlashTimer); clearInterval(runtime.timedTicker); clearInterval(runtime.comboTicker);
@@ -8530,6 +7957,325 @@ init();
     };
     ["pointerup", "pointercancel", "pointerleave"].forEach((t) => document.addEventListener(t, release, true));
   })();
+</script>
+<style>
+#ny-fly,#ny-boom canvas{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#ny-fly{z-index:100000}
+#ny-boom{position:fixed;inset:0;z-index:100001;display:grid;place-items:center;cursor:pointer}
+#ny-boom i{position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,#14306b,#040a1f 75%);opacity:0}
+#ny-boom h2{position:relative;margin:0;padding:0 1rem;text-align:center;font:900 clamp(2.2rem,10vw,5rem)/1.1 Georgia,serif;color:#fff;text-shadow:0 0 12px #60a5fa,0 0 34px #2563eb,0 3px 0 #94a3b8}
+@media print{#ny-fly,#ny-boom{display:none!important}}
+</style>
+<script>
+(() => {
+  const KEY="multirutan_nyar", COL=["#fff","#cbd5e1","#93c5fd","#3b82f6","#1d4ed8"];
+  const el=(id)=>document.getElementById(id), rnd=(a,b)=>a+Math.random()*(b-a), pick=()=>COL[Math.random()*5|0];
+  const calm=matchMedia("(prefers-reduced-motion: reduce)");
+
+  // Allt som skiljer varianterna åt. n=antal raketer, s=storlek, v=fart (px/s),
+  // shell=[gnistor, regndroppar, kraft]
+  const V=[
+    {n:1,s:1.5,v:150,gap:0,  font:[.28,200], shell:[300,240,560]},
+    {n:3,s:.75,v:180,gap:.25,font:[.23,150], shell:[150,100,390]},
+    {n:9,s:.4, v:135,gap:.12,font:[.19,110], shell:[70,40,250]}
+  ];
+
+  // ÄNDRA TIDERNA HÄR (enhetens lokala tid)
+  const DEF={on:true,start:"2027-01-01T00:00",stop:"2027-01-01T23:59"},DEFKEY=JSON.stringify(DEF);
+  let cfg={...DEF,bag:[],next:null,user:null};
+  // Val från inställningarna gäller bara så länge tiderna i koden är oförändrade
+  try{const s=JSON.parse(localStorage.getItem(KEY))||{};cfg.bag=s.bag||[];cfg.next=s.next??null;
+    if(s.def===DEFKEY&&s.user){cfg.user=s.user;Object.assign(cfg,s.user);}}catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({bag:cfg.bag,next:cfg.next,def:DEFKEY,user:cfg.user}))}catch(e){}};
+  // Blandad "påse": alla tre visas innan någon kommer igen, aldrig samma två gånger i rad
+  function draw(last){
+    if(!cfg.bag.length){cfg.bag=[0,1,2].sort(()=>Math.random()-.5); if(cfg.bag[0]===last)cfg.bag.push(cfg.bag.shift());}
+    cfg.next=cfg.bag.shift(); save();
+  }
+  if(!V[cfg.next])draw();
+
+  function fit(c){const d=Math.min(devicePixelRatio||1,2),w=innerWidth,h=innerHeight;
+    if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=w*d;c.height=h*d;}
+    const x=c.getContext("2d");x.setTransform(d,0,0,d,0,0);x.clearRect(0,0,w,h);return[x,w,h];}
+
+  function step(x,list,dt){
+    for(let i=list.length-1;i>=0;i--){const p=list[i];p.t+=dt;if(p.t>p.life){list.splice(i,1);continue;}
+      if(p.t<0)continue;
+      p.vx*=1-p.drag*dt;p.vy=p.vy*(1-p.drag*dt)+p.g*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+      x.globalAlpha=(1-p.t/p.life)*(p.tw&&Math.random()<.35?.2:1);x.strokeStyle=p.c;x.lineWidth=p.s;x.lineCap="round";
+      x.beginPath();x.moveTo(p.x-p.vx*p.tail,p.y-p.vy*p.tail);x.lineTo(p.x,p.y);x.stroke();}
+    x.globalAlpha=1;
+  }
+
+  // Flygande raketer
+  function rocket(x,px,py,a,s,off){
+    x.save();x.translate(px,py);x.rotate(a);x.scale(s,s);
+    const poly=(f,...p)=>{x.fillStyle=f;x.beginPath();for(let i=0;i<p.length;i+=2)x.lineTo(p[i],p[i+1]);x.fill();};
+    const line=(c,l,x1,y1,x2,y2)=>{x.strokeStyle=c;x.lineWidth=l;x.beginPath();x.moveTo(x1,y1);x.lineTo(x2,y2);x.stroke();};
+    line("#b08d57",5,-105,15,14,15); // styrpinne
+    if(!off){const f=rnd(20,42);poly("#60a5fa",-24,-7,-24-f,0,-24,7);poly("#fff",-24,-4,-24-f*.5,0,-24,4);}
+    const g=x.createLinearGradient(0,-13,0,13);g.addColorStop(0,"#64748b");g.addColorStop(.35,"#fff");g.addColorStop(1,"#94a3b8");
+    x.fillStyle=g;x.fillRect(-24,-13,56,26);
+    for(const u of[-16,2,20])poly("#1d4ed8",u,-13,u+8,-13,u+2,13,u-6,13); // ränder
+    poly("#2563eb",30,-18,62,0,30,18); // topphatt
+    line("#e2e8f0",2,30,-18,30,18);line("#334155",4,-8,11,-8,18);line("#334155",4,18,11,18,18); // tejp
+    x.restore();
+  }
+
+  // Varje raket styr själv och byter då och då mellan medsols, motsols och åtta (∞ på liggande skärm).
+  // Farten är jämn och svängen ändras mjukt, så fartvektorn gör inga ryck.
+  const MEDSOLS=0,MOTSOLS=1,ATTA=2,flock=[];
+  const wrap=(a)=>Math.atan2(Math.sin(a),Math.cos(a)),limit=(v,m)=>Math.max(-m,Math.min(m,v));
+  function newMode(b,mode=(b.mode+1+(Math.random()*2|0))%3){
+    Object.assign(b,{mode,turned:0,align:mode===ATTA,dir:mode===MEDSOLS?1:mode===MOTSOLS?-1:Math.random()<.5?1:-1,
+      rate:mode===ATTA?2:rnd(1,1.6),left:rnd(1.2,2.5)});
+  }
+  let flockFor=-1;const falling=[];
+  function fleet(v,w,h){
+    const f=V[v];
+    if(flockFor!==v){flockFor=v;flock.length=0; // en nedskjuten raket kommer inte tillbaka förrän nästa flotta
+      for(let i=0;i<f.n;i++){const b={x:rnd(.2,.8)*w,y:rnd(.2,.8)*h,h:rnd(0,6.283),w:0};newMode(b,i%3);flock.push(b);}}
+    return flock;
+  }
+  function steer(b,f,dt,w,h,aim){
+    const sp=f.v*Math.sqrt(Math.min(w,h)/390),m=Math.min(80,w*.18);let turn=b.dir*b.rate;
+    if(b.align){ // åttan börjar vågrätt på stående skärm och lodrätt på liggande
+      const base=w>h?Math.PI/2:0,err=[base,base+Math.PI].map((a)=>wrap(a-b.h)).sort((p,q)=>Math.abs(p)-Math.abs(q))[0];
+      turn=limit(err*3,1.8);if(Math.abs(err)<.15)b.align=false;
+    }
+    const ax=b.x+Math.cos(b.h)*sp*.8,ay=b.y+Math.sin(b.h)*sp*.8; // titta en bit framåt
+    if(ax<m||ax>w-m||ay<m||ay>h-m){ // mjuk vändning före väggen
+      const err=wrap(Math.atan2(h/2-b.y,w/2-b.x)-b.h);if(Math.abs(err)>.5){turn=Math.sign(err)*2;}
+    }
+    if(aim!==undefined){turn=limit(wrap(aim-b.h)*3,2.4);}
+    b.w+=(turn-b.w)*Math.min(1,dt*3);b.h+=b.w*dt;b.x+=Math.cos(b.h)*sp*dt;b.y+=Math.sin(b.h)*sp*dt;
+    if(!b.align){ // räkna även vid väggen, så att ingen fastnar i samma läge
+      if(b.mode===ATTA){const before=b.turned;b.turned+=Math.abs(b.w)*dt; // ett varv åt vardera hållet
+        if(before<6.283&&b.turned>=6.283)b.dir=-b.dir;if(b.turned>=12.566)newMode(b);}
+      else if((b.left-=dt)<=0)newMode(b);
+    }
+    return sp;
+  }
+  let fly=null,raf=0,trail=[],last=0,shown=false;
+  function frame(now){
+    const dt=Math.min(.05,(now-last)/1000||0);last=now;
+    const[x,w,h]=fit(fly),f=V[cfg.next],s=f.s*Math.min(1,Math.max(.65,w/700));
+    step(x,trail,dt);
+    for(const b of fleet(cfg.next,w,h)){steer(b,f,dt,w,h);const px=b.x,py=b.y,a=b.h;
+      if(trail.length<320)trail.push({x:px-Math.cos(a)*30*s,y:py-Math.sin(a)*30*s,vx:rnd(-35,35),vy:rnd(-35,35),g:40,drag:1,t:0,life:rnd(.4,1.1),s:rnd(1.5,4)*s,c:pick(),tail:.03});
+      rocket(x,px,py,a,s);}
+    // nedskjutna raketer: motorn är av, de tippar, faller och smäller
+    for(let i=falling.length-1;i>=0;i--){const r=falling[i];r.age+=dt;
+      r.vy+=(95-r.vy)*Math.min(1,dt*1.8);r.vx*=1-Math.min(1,dt*1.5); // bromsas till lugn fallfart
+      r.x=Math.max(20,Math.min(w-20,r.x+(r.vx+Math.sin(r.age*3)*45)*dt));r.y+=r.vy*dt; // singlar i sidled
+      r.a+=wrap(Math.PI/2+Math.sin(r.age*3+1.5)*.8-r.a)*Math.min(1,dt*3);
+      if(r.age>.8&&r.y>h-70){falling.splice(i,1);
+        for(let k=0;k<90;k++){const q=rnd(0,6.283),v=rnd(40,260);trail.push({x:r.x,y:r.y,vx:Math.cos(q)*v,vy:Math.sin(q)*v,g:120,drag:2,t:0,life:rnd(.5,1.3),s:rnd(1.5,3),c:pick(),tail:.08,tw:1});}
+        continue;}
+      if(Math.random()<.5)trail.push({x:r.x,y:r.y,vx:rnd(-10,10),vy:rnd(-30,0),g:-20,drag:1,t:0,life:rnd(.4,.9),s:rnd(3,6),c:"#94a3b8",tail:.02});
+      rocket(x,r.x,r.y,r.a,s,true);}
+    raf=requestAnimationFrame(frame);
+  }
+
+  document.addEventListener("pointerdown",(e)=>{
+    if(!fly||over)return;
+    const f=V[cfg.next],s=f.s*Math.min(1,Math.max(.65,innerWidth/700));
+    const i=flock.findIndex((b)=>Math.hypot(e.clientX-b.x-Math.cos(b.h)*12*s,e.clientY-b.y-Math.sin(b.h)*12*s)<Math.max(28,48*s));
+    if(i<0)return;
+    const[b]=flock.splice(i,1),sp=f.v*.8;
+    falling.push({x:b.x,y:b.y,a:b.h,vx:Math.cos(b.h)*sp,vy:Math.sin(b.h)*sp,age:0});
+    sync();
+  },true);
+  const downed=()=>flockFor===cfg.next&&!flock.length; // alla raketer nedskjutna
+  const active=()=>cfg.on&&Date.now()>=new Date(cfg.start)&&Date.now()<=new Date(cfg.stop);
+  function sync(){
+    const want=active()&&!shown&&!over&&!calm.matches;
+    if(want&&!fly){fly=document.createElement("canvas");fly.id="ny-fly";fly.setAttribute("aria-hidden","true");document.body.appendChild(fly);last=performance.now();raf=requestAnimationFrame(frame);}
+    else if(!want&&fly){cancelAnimationFrame(raf);fly.remove();fly=null;trail=[];falling.length=0;}
+    el("ny-status").textContent=!cfg.on?"Avstängt.":!(new Date(cfg.stop)>new Date(cfg.start))?"Stopp måste vara efter start."
+      :active()?(shown?"Visat i det här spelet. Tryck Starta om för ett nytt.":downed()?"Alla raketer är nedskjutna. Tryck Starta om för nya.":"Firandet pågår nu.")
+      :Date.now()<new Date(cfg.start)?"Väntar på starttiden.":"Perioden är slut.";
+  }
+
+  // Hälsningen som silverbokstäver plus gnistpunkter
+  function sparkText({font:[rel,max]}){
+    const w=innerWidth,h=innerHeight,o=document.createElement("canvas");o.width=w;o.height=h;
+    const x=o.getContext("2d",{willReadFrequently:true}),words=["Gott","Nytt","År!"];
+    const setFont=(s)=>x.font="italic bold "+s+'px Didot,"Bodoni 72","Playfair Display",Georgia,serif',width=(s)=>x.measureText(s).width;
+    let size=Math.min(w*rel,max,h*.19);setFont(size);
+    const stack=width(words.join(" "))>w*.92;
+    size*=Math.min(1,w*.92/(stack?Math.max(...words.map(width)):width(words.join(" "))));
+    setFont(size);x.textBaseline="middle";
+    const wid=words.map(width),sp=width(" "),gap=Math.max(3,Math.round(size/22)),dots=[];
+    let left=(w-wid[0]-wid[1]-wid[2]-2*sp)/2;
+    const art=document.createElement("canvas");art.width=w;art.height=h;const q2=art.getContext("2d");
+    q2.textBaseline="middle";q2.lineJoin="round";
+    words.forEach((s,i)=>{
+      const lx=stack?(w-wid[i])/2:left;left+=wid[i]+sp;
+      const ly=h*.45+(stack?(i-1)*size*1.15:0);
+      x.clearRect(0,0,w,h);x.fillText(s,lx,ly);
+      const gr=q2.createLinearGradient(0,ly-size/2,0,ly+size/2);
+      [[0,"#fff"],[.45,"#cbd5e1"],[.55,"#7ea6e0"],[1,"#f8fafc"]].forEach(([p,c])=>gr.addColorStop(p,c));
+      q2.font=x.font;q2.shadowColor="#3b82f6";q2.shadowBlur=size*.3;q2.fillStyle=gr;q2.fillText(s,lx,ly);
+      q2.shadowBlur=0;q2.strokeStyle="#f5d58a";q2.lineWidth=Math.max(1,size/70);q2.strokeText(s,lx,ly);
+      const px=x.getImageData(0,0,w,h).data;
+      for(let y=0;y<h;y+=gap)for(let q=0;q<w;q+=gap){
+        if(px[(y*w+q)*4+3]<=128)continue;
+        dots.push({x:q+rnd(-.12,.12)*gap,y:y+rnd(-.12,.12)*gap,s:gap*rnd(1,1.6),c:Math.random()*3|0,
+          ph:rnd(0,6.283),w:rnd(5,14),f:rnd(0,.6),vx:rnd(-30,30),vy:rnd(-60,40)});
+      }
+    });
+    return{dots,art,size,stack,width:stack?Math.max(...wid):wid[0]+wid[1]+wid[2]+2*sp,bottom:h*.45+(stack?size*1.75:size*.7)};
+  }
+
+  const glow=(col)=>{const s=document.createElement("canvas");s.width=s.height=32;const q=s.getContext("2d"),r=q.createRadialGradient(16,16,0,16,16,16);
+    [[0,"#fff"],[.18,col],[.45,col+"55"],[1,col+"00"]].forEach(([p,c])=>r.addColorStop(p,c));q.fillStyle=r;q.fillRect(0,0,32,32);return s;};
+  const LIGHT=["#e2e8f0","#93c5fd","#3b82f6"].map(glow),DARK=["#2563eb","#1d4ed8"].map(glow);
+
+  // Finalen: fyrverkeri, gnisttext, allt faller och brinner ut
+  let over=null,braf=0;
+  function cancel(){cancelAnimationFrame(braf);over?.remove();over=null;sync();}
+  function boom(force){
+    if(!force){if(shown||!active()||downed())return;shown=true;}
+    else if(downed())flockFor=-1; // förhandsvisningen får alltid raketer
+    cancel();const v=cfg.next,f=V[v];draw(v);
+    over=document.createElement("div");over.id="ny-boom";over.innerHTML="<i></i><canvas></canvas><h2>Gott Nytt År!</h2>";
+    document.body.appendChild(over);over.onclick=cancel;
+    const[bg,c,title]=over.children,parts=[];
+    function burst(px,py,n,speed,size,ring,g=90,drag=1.3,tint,tail=.05){
+      const k=Math.min(innerWidth,innerHeight)/600,col=tint||pick();
+      for(let i=0;i<n;i++){const a=i/n*6.283,sp=speed*k*(ring?1:rnd(.25,1));
+        parts.push({x:px,y:py,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,g,drag,t:0,life:rnd(1.3,2.4),s:size,c:tint||ring?col:pick(),tail});}
+    }
+    // Vid minskad rörelse syns bara rubriken; annars finns den kvar osynlig för skärmläsare
+    const still=calm.matches,text=still?{dots:[]}:sparkText(f);
+    // När himlen börjar mörkna får varje raket en egen del av textytan och en bana dit (femtegradskurva).
+    // Banan börjar med raketens nuvarande läge, hastighet och acceleration, så att inget hoppar till.
+    const rockets=still?[]:plan(fleet(v,innerWidth,innerHeight));
+    const radius=()=>f.shell[2]*Math.min(innerWidth,innerHeight)/600/1.8*1.35; // stora smällar får gärna gå utanför kanten
+    function plan(boats){
+      const w=innerWidth,h=innerHeight,cy=h*.45,bw=text.width,bh=text.stack?text.size*3.2:text.size;
+      // nio: först samma tre mål som för tre raketer, sedan sex till ovanpå, ut till textens kanter
+      const three=[[-.2,-.34],[.2,0],[-.1,.34]];
+      const spots=f.n===1?[[0,0]]:f.n===3?three:[...three,[-.42,-.34],[.42,0],[-.42,.34],[.42,-.34],[-.42,0],[.42,.34]];
+      const free=spots.map(([x,y])=>[w/2+x*bw,cy+y*bh]);
+      return boats.map((b,i)=>{
+        const sp=f.v*Math.sqrt(Math.min(w,h)/390),p=[b.x,b.y],vel=[Math.cos(b.h)*sp,Math.sin(b.h)*sp],acc=[-vel[1]*b.w,vel[0]*b.w];
+        const wish=1.5+i*f.gap/3+(i>2?.4:0);let best; // nästan samtidigt
+        const dist=([x,y])=>Math.hypot(x-p[0],y-p[1]),near=free.indexOf(free.slice(0,i<3?3-i:free.length).sort((a,b)=>dist(a)-dist(b))[0]); // de tre huvudmålen fylls först
+        [free[near]].forEach((end)=>{const spot=near; // närmaste lediga del av texten
+          for(let T=wish-.4;T<=wish+.8;T+=.1)for(let dir=0;dir<6.28;dir+=.5236)for(const fast of[1.4,2.2,3]){
+            const v1=[Math.cos(dir)*sp*fast,Math.sin(dir)*sp*fast]; // valfri ankomstriktning
+            const c=[0,1].map((k)=>{const D=end[k]-p[k]-vel[k]*T-acc[k]*T*T/2,V=v1[k]-vel[k]-acc[k]*T,A=-acc[k];
+              return[p[k],vel[k],acc[k]/2,(20*D-8*V*T+A*T*T)/(2*T**3),(-30*D+14*V*T-2*A*T*T)/(2*T**4),(12*D-6*V*T+A*T*T)/(2*T**5)];});
+            let spin=0,slow=1e9,force=0,out=0;
+            for(let s=1;s<=20;s++){const u=T*s/20,
+              q=c.map((a)=>a[1]+u*(2*a[2]+u*(3*a[3]+u*(4*a[4]+u*5*a[5])))),g=c.map((a)=>2*a[2]+u*(6*a[3]+u*(12*a[4]+u*20*a[5])));
+              const m=Math.hypot(...q)||1;slow=Math.min(slow,m);force=Math.max(force,Math.hypot(...g));
+              spin=Math.max(spin,Math.abs(q[0]*g[1]-q[1]*g[0])/(m*m));
+              const x=c[0].reduceRight((z,a)=>z*u+a,0),y=c[1].reduceRight((z,a)=>z*u+a,0);
+              out=Math.max(out,-x,x-w,-y,y-h);}
+            const score=spin+(spin>4?spin*3:0)+Math.max(0,sp*.8-slow)/15+(slow<60?20:0)+force/500+out/60+Math.abs(T-wish)*3;
+            if(!best||score<best.score)best={score,spot,T,c,end};
+          }
+        });
+        free.splice(best.spot,1);
+        return{b:{...b},...best};
+      });
+    }
+    function move(r,dt,t){
+      const u=Math.min(r.T,t),b=r.b;
+      b.x=r.c[0].reduceRight((z,a)=>z*u+a,0);b.y=r.c[1].reduceRight((z,a)=>z*u+a,0);
+      const[dx,dy]=r.c.map((a)=>a[1]+u*(2*a[2]+u*(3*a[3]+u*(4*a[4]+u*5*a[5]))));
+      b.h=Math.atan2(dy,dx);if(t>r.T*.55)r.go=true;
+      return t>=r.T;
+    }
+    // Varje raket ger tre likadana smällar ovanpå varandra: [storlek, fördröjning (s), andel gnistor]
+    const LAYERS=[[1,0,1],[.6,.18,.45],[1.3,.42,.4]];
+    function explode(px,py){
+      const[n,drops]=f.shell;
+      for(const[size,delay,share]of LAYERS){
+        const R=radius()*size,x=px+(delay?rnd(-.12,.12)*R:0),y=py+(delay?rnd(-.12,.12)*R:0);
+        const spark=(o)=>parts.push({x,y,t:-delay,...o});
+        const fly=(sp)=>{const a=rnd(0,6.283);return{vx:Math.cos(a)*sp,vy:Math.sin(a)*sp};};
+        const ball=()=>R*1.8*Math.sqrt(1-Math.random()**2);
+        for(let i=0;i<n*share;i++)spark({...fly(ball()),g:80,drag:1.8,life:rnd(1.1,1.9),s:2.8,c:pick(),tail:.09});
+        // regnet: tyngre gnistor som faller länge och drar långa svansar
+        for(let i=0;i<drops*share;i++)spark({...fly(ball()*.8),g:170,drag:1.6,life:rnd(2.8,4.6),s:1.8,c:Math.random()<.25?"#f5d58a":COL[Math.random()*2|0],tail:.2,tw:1});
+        for(let i=0;i<n*share*.5;i++)spark({...fly(R*rnd(.8,1)),g:90,drag:1.8,life:rnd(1.2,2),s:2.4,c:"#f5d58a",tail:.08,tw:1});
+        for(let i=0;i<n*share*.35;i++){const a=rnd(0,6.283),q=R*Math.sqrt(Math.random()); // sprakande efterskimmer
+          parts.push({x:x+Math.cos(a)*q,y:y+Math.sin(a)*q,vx:rnd(-20,20),vy:rnd(-10,30),g:40,drag:1,t:-delay-rnd(.5,1.4),life:rnd(.3,.8),s:rnd(2,4),c:"#fff",tail:.02,tw:1});}
+        flashes.push({x,y,t:-delay,d:R*(delay?1.3:2)});
+      }
+    }
+    const flashes=[];
+    if(!still)title.style.opacity=0;
+    let done=Infinity,fall=Infinity,end=still?3:Infinity; // sätts när sista raketen smällt
+    const willows=still?[]:[[.9,.18,.17],[1.3,.82,.2],[1.8,.2,.78],[2.2,.8,.76],[2.6,.5,.1]];
+    const stars=[...Array(70)].map(()=>[Math.random(),Math.random(),rnd(.5,1.8),rnd(0,6.283)]);
+    const shine=document.createElement("canvas"),year=new Date(Date.now()+184*864e5).getFullYear();
+    let t=0,prev=performance.now();
+    (function loop(now){
+      const dt=Math.min(.05,Math.max(0,(now-prev)/1000));prev=now;t+=dt;
+      const[x,w,h]=fit(c);
+      while(willows[0]&&t>=done+willows[0][0]){const[,px,py]=willows.shift();burst(w*px,h*py,70,330,2,0,150,1.1,Math.random()<.6?"#f5d58a":"#e2e8f0",.2);}
+      const fade=Math.max(0,1-Math.max(0,t-fall)/.9);
+      x.fillStyle="#fff";
+      for(const[sx,sy,r,ph]of stars){x.globalAlpha=fade*(.35+.35*Math.sin(t*3+ph));x.fillRect(sx*w,sy*h,r,r);}
+      step(x,parts,dt);
+      const rs=f.s*Math.min(1,Math.max(.65,w/700)),size=rs+(Math.max(.6,rs)-rs)*Math.min(1,t); // små raketer växer mjukt
+      for(let i=rockets.length-1;i>=0;i--){
+        const r=rockets[i],b=r.b,boomed=move(r,dt,t);
+        if(boomed){explode(b.x,b.y);rockets.splice(i,1);continue;}
+        const a=b.h;
+        for(let k=0;k<(r.go!==undefined?3:1);k++)parts.push({x:b.x-Math.cos(a)*30*size,y:b.y-Math.sin(a)*30*size,vx:rnd(-30,30),vy:rnd(-30,30),g:60,drag:1,t:0,life:rnd(.3,.8),s:rnd(1,3),c:COL[Math.random()*3|0],tail:.04,tw:1});
+        rocket(x,b.x,b.y,a,size);
+      }
+      if(!still&&!rockets.length&&done===Infinity){done=t+.35;fall=done+3.6;end=fall+2.2;}
+      const show=Math.max(0,Math.min(1,(t-done)/.5)); // hela hälsningen tänds på en gång
+      for(const q of flashes){q.t+=dt;if(q.t>=0&&q.t<.3){x.globalAlpha=1-q.t/.3;const d=q.d*(.4+q.t*3);x.drawImage(LIGHT[0],q.x-d/2,q.y-d/2,d,d);}}
+      x.globalAlpha=1;
+      if(text.art&&fade&&show){
+        // silverbokstäverna tänds där de ska stå, och ett ljus sveper över dem
+        const a=text.art,q=shine.getContext("2d");
+        if(shine.width!==a.width){shine.width=a.width;shine.height=a.height;}
+        q.globalCompositeOperation="copy";q.drawImage(a,0,0);
+        const sx=((t-done-.9)/1.5)*(a.width+200)-100,band=q.createLinearGradient(sx-70,0,sx+70,40);
+        band.addColorStop(0,"#fff0");band.addColorStop(.5,"#fff");band.addColorStop(1,"#fff0");
+        q.globalCompositeOperation="source-atop";q.fillStyle=band;q.fillRect(0,0,a.width,a.height);
+        x.globalAlpha=show*fade;x.drawImage(shine,0,0);
+        // årtalet, inramat av två tunna linjer
+        const al=Math.min(1,Math.max(0,(t-done-1.1)/.7))*fade,s=text.size*.55,y=text.bottom+s*.6;
+        if(al){x.globalAlpha=al;x.font="italic "+s+"px Didot,Georgia,serif";x.textAlign="center";x.textBaseline="middle";
+          x.fillStyle="#f5d58a";x.shadowColor="#f59e0b";x.shadowBlur=18;x.fillText(year,w/2,y);
+          const half=x.measureText(year).width/2+14,len=s*1.3*al;
+          x.fillRect(w/2-half-len,y,len,1.5);x.fillRect(w/2+half,y,len,1.5);x.shadowBlur=0;}
+      }
+      x.globalCompositeOperation=t>fall?"source-over":"lighter";
+      for(const p of text.dots){
+        if(!show)break;
+        const q=Math.max(0,t-fall-p.f),tw=Math.sin(t*p.w+p.ph),flare=p.ph<.35&&tw>.8,d=p.s*(flare?1.6:1+.12*tw);
+        const px=p.x+p.vx*q+Math.sin(t*3+p.ph)*.8,py=p.y+p.vy*q+230*q*q+Math.cos(t*4+p.ph)*.5;
+        x.globalAlpha=show*Math.max(0,1-q/1.5)*(.78+.2*tw);
+        x.drawImage(t>fall?DARK[p.c%2]:LIGHT[p.c],px-d/2,py-d/2,d,d*(1+q*2.5));
+        if(flare&&!q){x.fillStyle="#fff";x.fillRect(px-d*.7,py-.5,d*1.4,1);x.fillRect(px-.5,py-d*.7,1,d*1.4);}
+      }
+      x.globalCompositeOperation="source-over";x.globalAlpha=1;
+      bg.style.opacity=still?1:Math.max(0,Math.min(1,t/.8,1-(t-fall)/1.6));
+      if(t>fall)over.style.pointerEvents="none";
+      if(t>end)return cancel();
+      braf=requestAnimationFrame(loop);
+    })(prev);
+    sync();
+  }
+  window.nyar={boom,cancel,reset(){shown=false;flockFor=-1;flock.length=0;falling.length=0;cancel();sync();}};
+
+  const on=el("ny-on"),a=el("ny-start"),b=el("ny-stop");
+  on.checked=cfg.on;a.value=cfg.start;b.value=cfg.stop;
+  [on,a,b].forEach((n)=>n.addEventListener("change",()=>{cfg.user={on:on.checked,start:a.value,stop:b.value};Object.assign(cfg,cfg.user);save();sync();}));
+  el("ny-test").onclick=()=>boom(true);
+  setInterval(sync,1000);sync();
+})();
 </script>
 </body>
 </html>
