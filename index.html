@@ -4513,7 +4513,7 @@ function startComboGame(maxLvl = null, op = null) {
   const cCfg = getComboConfig();
   Object.assign(state, {
     mode: "combo", isExtraRound: false, timedOperation: activeOp,
-    comboMaxLevel: capLvl, comboTimeLeftMs: cCfg.startMs, comboLastTick: performance.now(), comboScore: 0, comboMult: 1, comboMaxMult: 1, comboAnswered: 0,
+    comboMaxLevel: capLvl, comboTimeLeftMs: cCfg.startMs, comboLastTick: performance.now(), comboScore: 0, comboMult: 1, comboMaxMult: 1, comboAnswered: 0, comboRecent: [],
     isWaiting: false, isWrongFlash: false, isTooHardRevealed: false, lastWrongAnswer: null, tooHardSnapshot: null, isHelpVisible: false, currentInput: ""
   });
   toggleHelp(false);
@@ -4542,12 +4542,19 @@ function updateComboClock() {
 function nextComboQuestion() {
   clearTimeout(runtime.nextTimer); clearTimeout(runtime.wrongFlashTimer);
   Object.assign(state, { isWaiting: false, isWrongFlash: false, isTooHardRevealed: false, lastWrongAnswer: null, currentInput: "" });
-  const prev = state.comboAnswered > 0 ? pairKey(state.num1, state.num2) : null;
   const active = getActiveLevels(), cap = state.comboMaxLevel || Math.max(1, getUserVisibleLevel());
   const pool = active.filter(l => l <= cap).flatMap(l => questionPools[l] || []);
   getValidFocusPairs().forEach(([a, b]) => pool.push([a, b], [b, a]));
   if (!pool.length) pool.push(...(questionPools[active[0] || 1] || [[2, 2]]));
-  [state.num1, state.num2] = maybeReplaceOneWithZero(...pickRandom(pool, prev), getUserVisibleLevel());
+  // Eget minne för combon: spärrtiden från vanliga frågor räknas inte ned här
+  const recent = state.comboRecent;
+  const fresh = pool.filter(([a, b]) => !recent.includes(pairKey(a, b)));
+  const list = fresh.length ? fresh : pool;
+  const picked = list[Math.floor(Math.random() * list.length)];
+  recent.push(pairKey(...picked));
+  const unique = new Set(pool.map(([a, b]) => pairKey(a, b))).size;
+  while (recent.length > Math.floor(unique * 0.6)) recent.shift();
+  [state.num1, state.num2] = maybeReplaceOneWithZero(...picked, getUserVisibleLevel());
   state.missingFactorSide = chooseSafeMissingFactorSide(state.num1, state.num2);
   state.divisionDivisorSide = chooseSafeDivisionDivisorSide(state.num1, state.num2);
   updateHeader();
@@ -5007,7 +5014,7 @@ function updateHeader() {
   const activeQMode = getActiveQuestionMode();
   $("progress-group").classList.toggle("below-bar", activeQMode === "division");
   $("progress-bar").classList.remove("is-countdown");
-  $("progress-group").classList.toggle("is-two-rows", state.mode === "timed" || state.roundType === "race55");
+  $("progress-group").classList.toggle("is-two-rows", isArcadeMode() || state.roundType === "race55");
   const setLevelBarTheme = (lvlNum) => {
     const el = document.querySelector(".level-bar");
     if (!el) return;
