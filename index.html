@@ -546,6 +546,7 @@
     .btn-help-inline:disabled { opacity: 0.45; cursor: not-allowed; }
     .keypad-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(4, 1fr); gap: 0.45rem; width: 100%; max-width: 20rem; margin: 0 auto; height: 100%; max-height: 270px; }
     .action-row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; width: 100%; max-width: 20rem; margin: 0 auto; height: 3.15rem; flex-shrink: 0; }
+    #celeb-ok-btn { grid-column: 3; }
     /* VISUELL HJÄLP & 100-RUTA */
     .help-wrapper { flex: 1; display: flex; flex-direction: column; justify-content: space-between; min-height: 0; padding: 0.2rem 0 0.5rem; gap: 0.4rem; }
     .help-box {
@@ -2493,7 +2494,23 @@
             <span>⏱️ Extra tid för automatisering (sek)</span>
             <input type="number" id="cfg-calAutoExtraSec" class="settings-input num-compact" min="0" max="15" step="0.5">
           </label>
-          <span class="settings-hint">Samma krav som "Krav för att gå upp en nivå": snabbkalibreringen går vidare till nästa nivå när kraven uppfylls (och slutar direkt när användaren når taket eller ger ett felsvar).</span>
+          <div class="settings-grid-2">
+            <label class="mini-num-field" for="cfg-calFastYellowAction" title="Hur en gul fråga (rätt efter fel eller hjälp) påverkar nivån under snabbkalibreringen">
+              <span>🟨 Gul fråga</span>
+              <select id="cfg-calFastYellowAction" class="settings-input" style="padding:0.2rem 0.25rem; font-size:0.72rem;">
+                <option value="keep">Behåll nivå</option>
+                <option value="down">Sänk nivå (-1)</option>
+              </select>
+            </label>
+            <label class="mini-num-field" for="cfg-calFastRedAction" title="Hur en röd fråga (För svårt) påverkar nivån under snabbkalibreringen">
+              <span>🟥 Röd fråga</span>
+              <select id="cfg-calFastRedAction" class="settings-input" style="padding:0.2rem 0.25rem; font-size:0.72rem;">
+                <option value="down">Sänk nivå (-1)</option>
+                <option value="keep">Behåll nivå</option>
+              </select>
+            </label>
+          </div>
+          <span class="settings-hint">Samma krav som "Krav för att gå upp en nivå": snabbkalibreringen går vidare till nästa nivå när kraven uppfylls (och slutar direkt när användaren når taket eller ger ett felsvar). Gul och röd fråga ovan styr om nivån då sänks.</span>
         </div>
         <div class="settings-group">
           <span class="settings-group-title">🧭 Långkalibrering (Fas 2)</span>
@@ -2753,6 +2770,10 @@
             <label class="mini-num-field" for="cfg-comboAddSec" title="Antal sekunder som läggs till vid varje rätt svar (0,5–10 s)">
               <span>➕ Tid/rätt (sek)</span>
               <input type="number" id="cfg-comboAddSec" class="settings-input num-compact" min="0.5" max="10" step="0.5">
+            </label>
+            <label class="mini-num-field" for="cfg-comboAddFactor" title="Tidsbonusen multipliceras med detta efter varje rätt svar (0,80–1,00; 1 = ingen minskning)">
+              <span>📉 Bonusfaktor per rätt</span>
+              <input type="number" id="cfg-comboAddFactor" class="settings-input num-compact" min="0.8" max="1" step="0.01">
             </label>
           </div>
           <label id="cfg-comboMax-row" class="mini-num-field" for="cfg-comboMaxSec" title="Maximal tid i sekunder som kan samlas i mätaren (4–60 s)">
@@ -3179,13 +3200,13 @@ const DEFAULT_SETTINGS = {
   showParallelLevelBadges: false,
   totalQuestions: 7, giftFirstQuestions: 15, giftQuestionsInterval: 10, bonusQuestionsCount: 5,
   giftOrderMode: "fixed", giftOrderSequence: ["sprint", "combo", "race", "factor", "division"], levelRaceInGiftEnabled: true,
-  sprintEnabled: true, sprintDurationSec: 15, comboEnabled: true, factorGiftEnabled: false, divisionGiftEnabled: false, comboStartSec: 6, comboAddSec: 2, comboMaxSec: 12, race55UnlockMode: "all55",
+  sprintEnabled: true, sprintDurationSec: 15, comboEnabled: true, factorGiftEnabled: false, divisionGiftEnabled: false, comboStartSec: 6, comboAddSec: 2, comboAddFactor: 0.95, comboMaxSec: 12, race55UnlockMode: "all55",
   startLevel: 1, calibrationMaxLevel: 6, calLevelUpStreak: 3, calUseLowerLevelsMix: false, calUseAllModes: false, unlockUseLowerLevelsMix: true, unlockUseRoundTarget: false,
   unlockBtnMinFast: 1,
   calMinCleared: 0,
   calMinFast: 1,
   longCalMinFast: 1,
-  calYellowAction: "down", calRedAction: "down", playAfterCalEnabled: false, playAfterCalCount: 7, playAfterCalMode: "gift", levelUpStreak: 4,
+  calFastYellowAction: "down", calFastRedAction: "down", calYellowAction: "down", calRedAction: "down", playAfterCalEnabled: false, playAfterCalCount: 7, playAfterCalMode: "gift", levelUpStreak: 4,
   levelDecay: 0.5, masteredLevelWeightFactor: 0.25, cooldownCorrect: 8, cooldownWrong: 2,
   enabledLevels: [...ALL_LEVELS], multSign: "·", divSign: "frac",
   goldThemeMode: "race55_done", fireworksEnabled: true, toastEnabled: false, correctDelaySec: 0.8, focusPairs: [], otherPairsWeightFactor: 0.25, zeroMinLevel: 3, zeroReplaceProb: 0.7,
@@ -3234,6 +3255,7 @@ const SETTINGS_SCHEMA = {
   comboEnabled:              { url: "combo",     type: "bool",  def: true },
   comboStartSec:             { url: "combostart",type: "float", min: 2,   max: 30,  def: 6 },
   comboAddSec:               { url: "comboadd",  type: "float", min: 0.5, max: 10,  def: 2 },
+  comboAddFactor:            { url: "combofactor", type: "factor", min: 0.8, max: 1, def: 0.95 },
   comboMaxSec:               { url: "combomax",  type: "int",   min: 4,   max: 60,  def: 12 },
   race55UnlockMode:          { url: "race55",   type: "enum",  vals: ["all55", "always", "always_minus1", "complete_minus1", "off"], def: "all55" },
   startLevel:                { url: "sl",       type: "int",   min: 1,   max: 7,   def: 2 },
@@ -3247,6 +3269,8 @@ const SETTINGS_SCHEMA = {
   unlockUseLowerLevelsMix:   { url: "ulmix",    type: "bool",  def: true },
   unlockUseRoundTarget:      { url: "ulrq",     type: "bool",  def: false },
   unlockBtnMinFast:          { url: "ubmf",     type: "int",   min: 0, max: 55, def: 0 },
+  calFastYellowAction:       { url: "cfyel",    type: "enum",  vals: ["keep", "down"], def: "down" },
+  calFastRedAction:          { url: "cfred",    type: "enum",  vals: ["keep", "down"], def: "down" },
   calYellowAction:           { url: "cyel",     type: "enum",  vals: ["keep", "down"], def: "keep" },
   calRedAction:              { url: "cred",     type: "enum",  vals: ["keep", "down"], def: "down" },
   playAfterCalEnabled:       { url: "pac",      type: "bool",  def: false },
@@ -3523,6 +3547,7 @@ const getComboConfig = () => {
     maxMs: Math.round(maxSec * 1000),
     startSec,
     addSec,
+    addFactor: getSettingVal("comboAddFactor"),
     maxSec
   };
 };
@@ -3557,6 +3582,7 @@ function coerceSetting(spec, raw) {
   const num = Number(raw);
   if (!Number.isFinite(num)) return spec.def;
   const clamped = Math.min(spec.max, Math.max(spec.min, num));
+  if (spec.type === "factor") return Math.round(clamped * 100) / 100;
   return spec.type === "int" ? Math.round(clamped) : Math.round(clamped * 10) / 10;
 }
 
@@ -3965,7 +3991,7 @@ function evaluateCalibrationOutcome(ctx, diff) {
     if (wasTooHard) {
       state.calibrationProgress = 0;
       state.momentum = 0;
-      if ((settings.calRedAction || "down") === "down") stepCalibrationLevelDown(active);
+      if (((isFastPhase ? settings.calFastRedAction : settings.calRedAction) || "down") === "down") stepCalibrationLevelDown(active);
       if (isFastPhase) transitionToLongCalibration();
       return "keep";
     }
@@ -3996,7 +4022,7 @@ function evaluateCalibrationOutcome(ctx, diff) {
     }
     state.calibrationProgress = 0;
     state.momentum = 0;
-    if ((settings.calYellowAction || "keep") === "down") stepCalibrationLevelDown(active);
+    if (((isFastPhase ? settings.calFastYellowAction : settings.calYellowAction) || "keep") === "down") stepCalibrationLevelDown(active);
     if (isFastPhase) transitionToLongCalibration();
     return "keep";
   
@@ -4135,6 +4161,17 @@ function pickRandom(pool, excludeKey) {
   const alt = pool.filter(([a, b]) => pairKey(a, b) !== excludeKey);
   const list = alt.length ? alt : pool;
   return list[Math.floor(Math.random() * list.length)];
+}
+
+// Minispelen har eget minne: spärrtiden från vanliga frågor räknas inte ned där
+function pickFresh(pool, recent) {
+  const fresh = pool.filter(([a, b]) => !recent.includes(pairKey(a, b)));
+  const list = fresh.length ? fresh : pool;
+  const picked = list[Math.floor(Math.random() * list.length)];
+  recent.push(pairKey(...picked));
+  const unique = new Set(pool.map(([a, b]) => pairKey(a, b))).size;
+  while (recent.length > Math.floor(unique * 0.6)) recent.shift();
+  return picked;
 }
 
 function pickNextPair(prevKey) {
@@ -4437,8 +4474,8 @@ function nextTimedQuestion() {
   clearTimeout(runtime.nextTimer); clearTimeout(runtime.wrongFlashTimer);
   if (state.timedVariant === "race55" && state.timedQueue.length === 0) return finishTimedGame();
   Object.assign(state, { isWaiting: false, isWrongFlash: false, isTooHardRevealed: false, lastWrongAnswer: null, currentInput: "" });
-  const prev = state.timedAnsweredCount > 0 ? pairKey(state.num1, state.num2) : null;
-  [state.num1, state.num2] = state.timedVariant === "race55" ? state.timedQueue[0] : pickRandom(state.timedQueue, prev);
+  if (state.timedAnsweredCount === 0) state.timedRecent = [];
+  [state.num1, state.num2] = state.timedVariant === "race55" ? state.timedQueue[0] : pickFresh(state.timedQueue, state.timedRecent);
   [state.num1, state.num2] = maybeReplaceOneWithZero(state.num1, state.num2, getUserVisibleLevel());
   state.missingFactorSide = chooseSafeMissingFactorSide(state.num1, state.num2);
   state.divisionDivisorSide = chooseSafeDivisionDivisorSide(state.num1, state.num2);
@@ -4487,7 +4524,7 @@ function finishTimedGame(aborted = false) {
     state.celebrationAction = "master_completed";
     const epicDesc = `<div class="celeb-rules-box" style="border-color:#f59e0b;background:rgba(255,251,235,0.96);text-align:center;">
       <div style="font-size:1.02rem;color:#92400e;margin-bottom:0.3rem;"><strong>👑 Din nya titel: Guldmästare!</strong></div>
-      <div style="font-size:0.84rem;color:#78350f;line-height:1.45;">Du har klarat <strong>${raceTitle}</strong> och bemästrat hela spelet – förbi <em>Stormästare</em>!<br>Nu glänser appen i guld bara för dig! ✨</div>
+      <div style="font-size:0.84rem;color:#78350f;line-height:1.45;">Du har klarat <strong>${raceTitle}</strong> och bemästrat hela spelet – förbi <em>Stormästare</em>!<br>Till din ära glänser appen i guld! ✨</div>
       <div style="margin-top:0.45rem;font-size:0.8rem;color:#92400e;font-weight:800;">${runTxt}</div>
     </div>`;
     showCelebrationView({
@@ -4513,7 +4550,7 @@ function startComboGame(maxLvl = null, op = null) {
   const cCfg = getComboConfig();
   Object.assign(state, {
     mode: "combo", isExtraRound: false, timedOperation: activeOp,
-    comboMaxLevel: capLvl, comboTimeLeftMs: cCfg.startMs, comboLastTick: performance.now(), comboScore: 0, comboMult: 1, comboMaxMult: 1, comboAnswered: 0, comboRecent: [],
+    comboMaxLevel: capLvl, comboTimeLeftMs: cCfg.startMs, comboLastTick: performance.now(), comboScore: 0, comboMult: 1, comboMaxMult: 1, comboAnswered: 0, comboRecent: [], comboAddMs: cCfg.addMs,
     isWaiting: false, isWrongFlash: false, isTooHardRevealed: false, lastWrongAnswer: null, tooHardSnapshot: null, isHelpVisible: false, currentInput: ""
   });
   toggleHelp(false);
@@ -4546,14 +4583,7 @@ function nextComboQuestion() {
   const pool = active.filter(l => l <= cap).flatMap(l => questionPools[l] || []);
   getValidFocusPairs().forEach(([a, b]) => pool.push([a, b], [b, a]));
   if (!pool.length) pool.push(...(questionPools[active[0] || 1] || [[2, 2]]));
-  // Eget minne för combon: spärrtiden från vanliga frågor räknas inte ned här
-  const recent = state.comboRecent;
-  const fresh = pool.filter(([a, b]) => !recent.includes(pairKey(a, b)));
-  const list = fresh.length ? fresh : pool;
-  const picked = list[Math.floor(Math.random() * list.length)];
-  recent.push(pairKey(...picked));
-  const unique = new Set(pool.map(([a, b]) => pairKey(a, b))).size;
-  while (recent.length > Math.floor(unique * 0.6)) recent.shift();
+  const picked = pickFresh(pool, state.comboRecent);
   [state.num1, state.num2] = maybeReplaceOneWithZero(...picked, getUserVisibleLevel());
   state.missingFactorSide = chooseSafeMissingFactorSide(state.num1, state.num2);
   state.divisionDivisorSide = chooseSafeDivisionDivisorSide(state.num1, state.num2);
@@ -4571,12 +4601,13 @@ function handleComboDigitInput() {
     state.isWaiting = true;
     state.comboAnswered++;
     incrementDailyStats();
-    state.comboTimeLeftMs = Math.min(cCfg.maxMs, state.comboTimeLeftMs + cCfg.addMs);
+    state.comboTimeLeftMs = Math.min(cCfg.maxMs, state.comboTimeLeftMs + state.comboAddMs);
     state.comboScore += 10 * state.comboMult;
     state.comboMult++;
     if (state.comboMult > state.comboMaxMult) state.comboMaxMult = state.comboMult;
     updateComboClock();
-    setFeedback(`+${cCfg.addSec.toFixed(1)}s! Combo ×${state.comboMult} 🔥`, "text-correct");
+    setFeedback(`+${(state.comboAddMs / 1000).toFixed(2)}s! Combo ×${state.comboMult} 🔥`, "text-correct");
+    state.comboAddMs *= cCfg.addFactor;
     triggerMiniFireworks(state.comboMult % 3 === 0);
     runtime.nextTimer = setTimeout(nextComboQuestion, 135);
   } else if (state.currentInput.length >= String(expected).length) {
@@ -4725,7 +4756,7 @@ function showGiftIntroScreen(reward, isReplay = false) {
   const rulesHtml = enriched.actionType === "bonus"
     ? `<div class="celeb-rules-box"><div><strong>${enriched.bonusType === "division" ? "➗" : "🧩"} Regler för ${enriched.title}:</strong></div><ul><li>Du får <strong>${bCount} uppgifter</strong> i <strong>${enriched.title}</strong> (t.o.m. Nivå ${enriched.maxLvl}).</li><li>Ingen tidspress – tänk i lugn och ro och tryck <strong>OK</strong> när du är redo.</li><li>Behöver du en ledtråd kan du trycka på <strong>Hjälp</strong> utan att avbryta utmaningen.</li></ul></div>`
     : (enriched.actionType === "combo"
-      ? `<div class="celeb-rules-box"><div><strong>🔥 Regler för ${enriched.title}:</strong></div><ul><li>Du startar med <strong>${cCfg.startSec.toFixed(1).replace(".", ",")} sekunder</strong> på klockan i <strong>${opLabel}</strong> (t.o.m. Nivå ${enriched.maxLvl}).</li><li><strong>Autoläge på OK:</strong> Så fort du slår in rätt siffra registreras svaret direkt och du får <strong>+${cCfg.addSec.toFixed(1).replace(".", ",")} sek</strong> extra tid (upp till max ${cCfg.maxSec} s)!</li><li>Varje rätt svar i rad ökar din Combo-multiplikator (<strong>×1, ×2, ×3...</strong>). Vid felsvar återställs combon till ×1.</li></ul></div>`
+      ? `<div class="celeb-rules-box"><div><strong>🔥 Regler för ${enriched.title}:</strong></div><ul><li>Du startar med <strong>${cCfg.startSec.toFixed(1).replace(".", ",")} sekunder</strong> på klockan i <strong>${opLabel}</strong> (t.o.m. Nivå ${enriched.maxLvl}).</li><li><strong>Autoläge på OK:</strong> Så fort du slår in rätt siffra registreras svaret direkt och du får <strong>+${cCfg.addSec.toFixed(1).replace(".", ",")} sek</strong> extra tid (upp till max ${cCfg.maxSec} s)!${cCfg.addFactor < 1 ? " Bonusen krymper lite för varje rätt svar." : ""}</li><li>Varje rätt svar i rad ökar din Combo-multiplikator (<strong>×1, ×2, ×3...</strong>). Vid felsvar återställs combon till ×1.</li></ul></div>`
       : `<div class="celeb-rules-box"><div><strong>⚡ Regler för ${enriched.title}:</strong></div><ul><li>Utmaningen går <strong>på tid</strong> (${enriched.actionType === "race" ? `alla ${raceCount} tal på Nivå ${enriched.maxLvl} på snabbast tid` : `${getSprintDurationSec()} sekunder`}) i <strong>${opLabel}</strong>.</li><li><strong>Autoläge på OK:</strong> Så fort du slår in rätt siffra registreras svaret automatiskt utan att du behöver trycka OK.</li><li>${enriched.actionType === "race" ? "Vid felsvar läggs <strong>+2,0 sek</strong> till på tiden och talet kommer tillbaka senare." : "Vid felsvar visas rätt svar kort innan nästa fråga dyker upp."}</li></ul></div>`);
 
   showCelebrationView({
@@ -5139,7 +5170,8 @@ function updateHeader() {
       const icons = { multiply: "·", factor: "?", division: "÷" };
       const parts = selectedModes
         .filter((m, idx) => idx === 0 || (mL[m] || 0) > 0)
-        .map(m => `${icons[m]} N${mL[m] || getUserVisibleLevel()}`);
+        // Första räknesättet följer spelarens nivå direkt (modeLevels kan ligga efter)
+        .map(m => `${icons[m]} N${m === selectedModes[0] ? (state.isCalibrating ? state.currentLevel : getUserVisibleLevel()) : (mL[m] || getUserVisibleLevel())}`);
       pBadge.textContent = parts.join(" | ");
     }
   }
@@ -5300,7 +5332,7 @@ function showRace55Celebration(raceCount, subtitle) {
   syncGoldenAppTheme();
   const silverIntroHtml = `<div class="celeb-rules-box" style="border-color:#cbd5e1;background:linear-gradient(145deg, rgba(255,255,255,0.98) 0%, rgba(241,245,249,0.96) 100%);text-align:center;margin-bottom:0.35rem;padding:0.55rem 0.75rem;box-shadow:inset 0 1px 0 #ffffff, 0 2px 8px rgba(148,163,184,0.18);">
     <div style="font-size:0.98rem;color:#334155;margin-bottom:0.15rem;"><strong>🥈 Din nya titel: Silvermästare!</strong></div>
-    <div style="font-size:0.82rem;color:#475569;line-height:1.35;">Nu glänser appen i silver bara för dig! ✨</div>
+    <div style="font-size:0.82rem;color:#475569;line-height:1.35;">Till din ära glänser appen i silver! ✨</div>
   </div>`;
   const rules55Html = `${silverIntroHtml}<div class="celeb-rules-box"><div><strong>🏁 Regler för ${raceTitle}:</strong></div><ul><li>Utmaningen går <strong>på tid</strong> – klara alla <strong>${raceCount} tal</strong> i <strong>${opLabel}</strong> så snabbt som möjligt!</li><li><strong>Autoläge på OK:</strong> Så fort du slår in rätt siffra registreras svaret automatiskt utan att du behöver trycka OK.</li><li>Vid felsvar läggs <strong>+2,0 sek</strong> till på tiden och talet kommer tillbaka senare.</li></ul></div>`;
   Object.assign(state, { isExtraRound: false, timedOfferedAll55: true, celebrationAction: "timed", timedVariant: "race55", timedOperation: defaultOp });
@@ -5330,7 +5362,7 @@ function nextQuestion() {
     }
     Object.assign(state, { isWaiting: false, isWrongFlash: false, isTooHardRevealed: false, helpUsedOnCurrent: false, usedOneMoreChance: false, lastWrongAnswer: null, tooHardSnapshot: null, help100Focus: null, currentAttempts: 0 });
     toggleHelp(false);
-    const prev = state.bonusQuestion > 0 ? pairKey(state.num1, state.num2) : null;
+    if (state.bonusQuestion === 0) state.bonusRecent = [];
     state.bonusQuestion++;
     updateHeader();
 
@@ -5338,7 +5370,7 @@ function nextQuestion() {
     const pool = active.filter(l => l <= cap).flatMap(l => questionPools[l]);
     getValidFocusPairs().forEach(([a, b]) => pool.push([a, b], [b, a]));
     if (!pool.length) pool.push(...questionPools[active[0] || 1]);
-    [state.num1, state.num2] = pickRandom(pool, prev);
+    [state.num1, state.num2] = pickFresh(pool, state.bonusRecent ||= []);
     state.missingFactorSide = Math.random() < 0.5 ? "first" : "second";
     state.divisionDivisorSide = chooseDivisionDivisorSide(state.num1, state.num2);
     state.currentInput = "";
@@ -6403,6 +6435,7 @@ function restorePostCalRestart() {
   const btn = $("restart-btn"), left = $("extra-left-actions");
   if (!btn || !left) return;
   btn.classList.remove("hidden");
+  $("summary-settings-btn").classList.toggle("hidden", !settings.showSettingsInQuiz);
   if (btn.parentElement !== left) left.appendChild(btn);
 }
 
@@ -6443,6 +6476,7 @@ function showPostCalIntro() {
   renderShareButtons();
   const shareCount = $("share-buttons-grid").children.length;
   $("restart-btn").classList.toggle("hidden", shareCount > 0);
+  if (shareCount > 0) $("summary-settings-btn").classList.add("hidden");
 
   const n = state.postCalCount || 0;
   const howToSend = shareCount === 0 ? "" : ` med ${shareCount === 1 ? "knappen" : "knapparna"} längst ner`;
