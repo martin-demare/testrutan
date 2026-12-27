@@ -437,10 +437,10 @@
       position:absolute;
       bottom:0.25rem;
       right:0.65rem;
-      font-size:0.62rem;
-      font-weight:700;
+      font-size:0.56rem;
+      font-weight:500;
       letter-spacing:0.04em;
-      color:rgba(15, 23, 42, 0.32);
+      color:rgba(15, 23, 42, 0.18);
       pointer-events:none;
       user-select:none;
       z-index:45;
@@ -448,7 +448,11 @@
       line-height:1;
     }
     .app-container.is-golden-theme .session-watermark {
-      color:rgba(146, 64, 14, 0.38);
+      color:rgba(146, 64, 14, 0.22);
+    }
+    .session-watermark.is-left {
+      left:0.65rem;
+      right:auto;
     }
     .mini-fireworks-layer {
       position:absolute;
@@ -2041,7 +2045,7 @@
       color:#334155;
     }
     .app-container.is-silver-theme .session-watermark {
-      color:rgba(71, 85, 105, 0.34);
+      color:rgba(71, 85, 105, 0.2);
     }
     .app-container.is-silver-theme .postcal-intro,
     .app-container.is-silver-theme .postcal-kicker,
@@ -2242,6 +2246,7 @@
     </div>
   </section>
 
+  <div id="file-modified-watermark" class="session-watermark is-left" aria-hidden="true"></div>
   <div id="session-watermark" class="session-watermark" aria-hidden="true"></div>
   <div id="mini-fireworks-layer" class="mini-fireworks-layer" aria-hidden="true"></div>
 </main>
@@ -2879,11 +2884,13 @@
             <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-gmailEnabled"><span style="font-size:0.73rem">🌐 Gmail (webbmejl)</span></span></label>
             <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-emailEnabled"><span style="font-size:0.73rem">✉️ Standard e-post</span></span></label>
           </div>
+          <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-emailHistory"><span>📈 Dela även historik i mail</span></span></label>
           <div class="check-row static" style="gap:0.4rem;">
             <label class="check-left" style="cursor:pointer; white-space:nowrap;"><input type="checkbox" id="cfg-whatsappEnabled"><span>💬 WhatsApp</span></label>
             <input type="tel" id="cfg-whatsappTo" class="settings-input" placeholder="46701234567">
           </div>
           <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-shareDialogEnabled"><span>📱 Dela resultat (systemdialog)</span></span></label>
+          <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-shotHistory"><span>🖼️ Visa även historik i resultatbilden</span></span></label>
         </div>
       </div>
 
@@ -3184,7 +3191,7 @@ const HELP_ICONS = [
 
 // Andra nivåns default-värden (skriver över DEFAULT_SETTINGS, men har lägre prioritet än den riktiga URL:en).
 // Kan vara tom (""), innehålla en hel URL med get-värden, eller bara själva get-delen (t.ex. "mode=division&q=10").
-const URL_DEFAULT_OVERRIDES = "zmin=5&zprob=0.5&calup=1&cfyel=keep";
+const URL_DEFAULT_OVERRIDES = "";
 
 const DEFAULT_SETTINGS = {
   saveDailyStats: true,
@@ -3201,16 +3208,16 @@ const DEFAULT_SETTINGS = {
   totalQuestions: 7, giftFirstQuestions: 15, giftQuestionsInterval: 10, bonusQuestionsCount: 5,
   giftOrderMode: "fixed", giftOrderSequence: ["sprint", "combo", "race", "factor", "division"], levelRaceInGiftEnabled: true,
   sprintEnabled: true, sprintDurationSec: 15, comboEnabled: true, factorGiftEnabled: false, divisionGiftEnabled: false, comboStartSec: 6, comboAddSec: 2, comboAddFactor: 0.95, comboMaxSec: 12, race55UnlockMode: "all55",
-  startLevel: 1, calibrationMaxLevel: 6, calLevelUpStreak: 3, calUseLowerLevelsMix: false, calUseAllModes: false, unlockUseLowerLevelsMix: true, unlockUseRoundTarget: false,
+  startLevel: 1, calibrationMaxLevel: 6, calLevelUpStreak: 1, calUseLowerLevelsMix: false, calUseAllModes: false, unlockUseLowerLevelsMix: true, unlockUseRoundTarget: false,
   unlockBtnMinFast: 1,
   calMinCleared: 0,
   calMinFast: 1,
   longCalMinFast: 1,
-  calFastYellowAction: "down", calFastRedAction: "down", calYellowAction: "down", calRedAction: "down", playAfterCalEnabled: false, playAfterCalCount: 7, playAfterCalMode: "gift", levelUpStreak: 4,
+  calFastYellowAction: "keep", calFastRedAction: "down", calYellowAction: "down", calRedAction: "down", playAfterCalEnabled: false, playAfterCalCount: 7, playAfterCalMode: "gift", levelUpStreak: 4,
   levelDecay: 0.5, masteredLevelWeightFactor: 0.25, cooldownCorrect: 8, cooldownWrong: 2,
   enabledLevels: [...ALL_LEVELS], multSign: "·", divSign: "frac",
-  goldThemeMode: "race55_done", fireworksEnabled: true, toastEnabled: false, correctDelaySec: 0.8, focusPairs: [], otherPairsWeightFactor: 0.25, zeroMinLevel: 3, zeroReplaceProb: 0.7,
-  emailEnabled: false, gmailEnabled: false, emailTo: "", whatsappEnabled: false, whatsappTo: "", shareDialogEnabled: false
+  goldThemeMode: "race55_done", fireworksEnabled: true, toastEnabled: false, correctDelaySec: 0.8, focusPairs: [], otherPairsWeightFactor: 0.25, zeroMinLevel: 5, zeroReplaceProb: 0.5,
+  emailEnabled: false, gmailEnabled: false, emailTo: "", emailHistory: false, shotHistory: false, whatsappEnabled: false, whatsappTo: "", shareDialogEnabled: false
 };
 
 const SETTINGS_SCHEMA = {
@@ -3289,6 +3296,8 @@ const SETTINGS_SCHEMA = {
   emailEnabled:              { url: "mail",     type: "bool",  def: false },
   gmailEnabled:              { url: "gmail",    type: "bool",  def: false },
   emailTo:                   { url: "mailto",   type: "str",   def: "" },
+  emailHistory:              { url: "mailhist", type: "bool",  def: false },
+  shotHistory:               { url: "shothist", type: "bool",  def: false },
   whatsappEnabled:           { url: "whatsapp", type: "bool",  def: false },
   whatsappTo:                { url: "wato",     type: "str",   def: "" },
   shareDialogEnabled:        { url: "share",    type: "bool",  def: false }
@@ -6582,13 +6591,26 @@ function renderFinalSummary() {
   if (areAllActiveLevelsMastered()) triggerFullMatrixGrandFinale();
 }
 
-function buildResultReport() {
+const MAIL_HISTORY_MAX_DAYS = 30; // längre mejllänkar riskerar att kapas eller inte öppnas
+
+function buildHistoryLines() {
+  const entries = Object.entries(loadDailyStats()).sort((a, b) => b[0].localeCompare(a[0]));
+  if (!entries.length) return ["", "Daglig träningshistorik: ingen sparad än."];
+  const total = entries.reduce((sum, [, count]) => sum + count, 0);
+  const lines = ["", `Daglig träningshistorik (datum i UTC), totalt ${total} frågor under ${entries.length} ${entries.length === 1 ? "dag" : "dagar"}:`];
+  entries.slice(0, MAIL_HISTORY_MAX_DAYS).forEach(([date, count]) => lines.push(`${date}: ${count} ${count === 1 ? "fråga" : "frågor"}`));
+  if (entries.length > MAIL_HISTORY_MAX_DAYS) lines.push(`(visar de senaste ${MAIL_HISTORY_MAX_DAYS} träningsdagarna)`);
+  return lines;
+}
+
+function buildResultReport(includeHistory = false) {
   const total = Math.max(1, state.totalAnswered);
   const visLvl = getUserVisibleLevel();
   const modeLabel = formatGameModeLabel(settings.gameMode);
   const lines = [
     `Resultat från Multirutan (${new Date().toLocaleDateString("sv-SE")})`,
-    `Session-ID: ${state.sessionId || "-"}`,
+    `ID-tagg: ${state.sessionId || "-"}`,
+    `Startdatum (UTC): ${state.startDate || "-"}`,
     `Poäng: ${state.score} av ${state.totalAnswered} rätt (${Math.round((state.score / total) * 100)}%)`,
     isFocusOnlyMode() ? `Träningsläge: Endast fokustal` : `Din nivå: ${getDisplayLevelName(visLvl)}`,
     `Spelläge: ${modeLabel}`
@@ -6625,15 +6647,16 @@ function buildResultReport() {
     "Värmekarta:",
     ...gridLines
   );
+  if (includeHistory) lines.push(...buildHistoryLines());
   return { subject: `Multirutan resultat: ${state.score}/${state.totalAnswered} rätt (${state.sessionId || "-"})`, body: lines.join("\n") };
 }
 
 function sendResultViaMail() {
-  const { subject, body } = buildResultReport();
+  const { subject, body } = buildResultReport(settings.emailHistory);
   window.location.href = `mailto:${encodeURIComponent(settings.emailTo || "")}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 function sendResultViaGmail() {
-  const { subject, body } = buildResultReport();
+  const { subject, body } = buildResultReport(settings.emailHistory);
   window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(settings.emailTo || "")}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`, "_blank", "noopener,noreferrer");
 }
 function sendResultViaWhatsApp() {
@@ -6662,7 +6685,13 @@ function drawResultCardFromDom() {
   roots.push(matrixCard);
   const top0 = sR.top, yTop = HEAD + 20;
   const bottom = Math.max(...roots.map(e => e.getBoundingClientRect().bottom));
-  const H = Math.ceil(yTop + (bottom - top0) * k + 28);
+  // Valfri historik under resultatet, i två kolumner
+  const hist = settings.shotHistory ? Object.entries(loadDailyStats()).sort((a, b) => b[0].localeCompare(a[0])) : null;
+  const histShown = hist ? hist.slice(0, MAIL_HISTORY_MAX_DAYS) : [];
+  const histRows = Math.ceil(histShown.length / 2);
+  const histH = hist ? 80 + Math.max(1, histRows) * 28 : 0;
+  const baseH = Math.ceil(yTop + (bottom - top0) * k + 28);
+  const H = baseH + histH;
   const X = v => PAD + (v - aR.left) * k;
   const Y = v => yTop + (v - top0) * k;
 
@@ -6888,6 +6917,19 @@ function drawResultCardFromDom() {
   headText(`${new Date().toLocaleDateString("sv-SE")}   ·   ${state.sessionId || "-"}`, 92, 22, isGold ? "#fef3c7" : (isSilver ? "#f1f5f9" : "#dbeafe"), 600);
 
   roots.forEach(el => walk(el, 1));
+
+  if (hist) {
+    box(PAD, baseH - 8, W - 2 * PAD, histH - 12, 16, "#ffffff", "#cbd5e1");
+    ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = "#0f172a";
+    ctx.font = `800 22px ${fontFam}`;
+    ctx.fillText("Daglig träningshistorik (UTC)", PAD + 20, baseH + 22);
+    ctx.font = `600 18px ${fontFam}`;
+    if (!hist.length) ctx.fillText("Ingen historik sparad än.", PAD + 20, baseH + 58);
+    histShown.forEach(([date, count], i) => {
+      const x = PAD + 20 + Math.floor(i / histRows) * ((W - 2 * PAD) / 2);
+      ctx.fillText(`${date}:  ${count} ${count === 1 ? "fråga" : "frågor"}`, x, baseH + 58 + (i % histRows) * 28);
+    });
+  }
   return canvas;
 }
 
@@ -6945,10 +6987,24 @@ function generateSessionId() {
   return `ID:${code.slice(0, 3)}-${code.slice(3)}`;
 }
 
+// När HTML-filen senast ändrades på servern (HTTP-headern Last-Modified).
+// Saknas headern ger webbläsaren aktuell tid, och då visas "datum saknas".
+const FILE_MODIFIED_LABEL = (() => {
+  const d = new Date(document.lastModified);
+  if (isNaN(d) || Math.abs(Date.now() - d) < 5000) return "datum saknas";
+  const p = (n) => String(n).padStart(2, "0");
+  return `v${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+})();
+
 function refreshSessionId() {
   state.sessionId = generateSessionId();
   const el = $("session-watermark");
-  if (el) el.textContent = state.sessionId;
+  // Spelomgångens startdatum i UTC (ÅÅÅÅ-MM-DD), sätts vid varje ny omgång
+  const startDate = new Date().toISOString().slice(0, 10);
+  state.startDate = startDate;
+  if (el) el.textContent = `${startDate} · ${state.sessionId}`;
+  const fileEl = $("file-modified-watermark");
+  if (fileEl) fileEl.textContent = FILE_MODIFIED_LABEL;
 }
 
 function pauseGame() {
