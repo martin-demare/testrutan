@@ -2868,6 +2868,7 @@
             <input type="tel" id="cfg-whatsappTo" class="settings-input" placeholder="46701234567">
           </div>
           <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-shareDialogEnabled"><span>📱 Dela resultat (systemdialog)</span></span></label>
+          <label class="check-row"><span class="check-left"><input type="checkbox" id="cfg-shotHistory"><span>🖼️ Visa även historik i resultatbilden</span></span></label>
         </div>
       </div>
 
@@ -3194,7 +3195,7 @@ const DEFAULT_SETTINGS = {
   levelDecay: 0.5, masteredLevelWeightFactor: 0.25, cooldownCorrect: 8, cooldownWrong: 2,
   enabledLevels: [...ALL_LEVELS], multSign: "·", divSign: "frac",
   goldThemeMode: "race55_done", fireworksEnabled: true, toastEnabled: false, correctDelaySec: 0.8, focusPairs: [], otherPairsWeightFactor: 0.25, zeroMinLevel: 5, zeroReplaceProb: 0.5,
-  emailEnabled: false, gmailEnabled: false, emailTo: "", emailHistory: false, whatsappEnabled: false, whatsappTo: "", shareDialogEnabled: false
+  emailEnabled: false, gmailEnabled: false, emailTo: "", emailHistory: false, shotHistory: false, whatsappEnabled: false, whatsappTo: "", shareDialogEnabled: false
 };
 
 const SETTINGS_SCHEMA = {
@@ -3274,6 +3275,7 @@ const SETTINGS_SCHEMA = {
   gmailEnabled:              { url: "gmail",    type: "bool",  def: false },
   emailTo:                   { url: "mailto",   type: "str",   def: "" },
   emailHistory:              { url: "mailhist", type: "bool",  def: false },
+  shotHistory:               { url: "shothist", type: "bool",  def: false },
   whatsappEnabled:           { url: "whatsapp", type: "bool",  def: false },
   whatsappTo:                { url: "wato",     type: "str",   def: "" },
   shareDialogEnabled:        { url: "share",    type: "bool",  def: false }
@@ -6649,7 +6651,13 @@ function drawResultCardFromDom() {
   roots.push(matrixCard);
   const top0 = sR.top, yTop = HEAD + 20;
   const bottom = Math.max(...roots.map(e => e.getBoundingClientRect().bottom));
-  const H = Math.ceil(yTop + (bottom - top0) * k + 28);
+  // Valfri historik under resultatet, i två kolumner
+  const hist = settings.shotHistory ? Object.entries(loadDailyStats()).sort((a, b) => b[0].localeCompare(a[0])) : null;
+  const histShown = hist ? hist.slice(0, MAIL_HISTORY_MAX_DAYS) : [];
+  const histRows = Math.ceil(histShown.length / 2);
+  const histH = hist ? 80 + Math.max(1, histRows) * 28 : 0;
+  const baseH = Math.ceil(yTop + (bottom - top0) * k + 28);
+  const H = baseH + histH;
   const X = v => PAD + (v - aR.left) * k;
   const Y = v => yTop + (v - top0) * k;
 
@@ -6875,6 +6883,19 @@ function drawResultCardFromDom() {
   headText(`${new Date().toLocaleDateString("sv-SE")}   ·   ${state.sessionId || "-"}`, 92, 22, isGold ? "#fef3c7" : (isSilver ? "#f1f5f9" : "#dbeafe"), 600);
 
   roots.forEach(el => walk(el, 1));
+
+  if (hist) {
+    box(PAD, baseH - 8, W - 2 * PAD, histH - 12, 16, "#ffffff", "#cbd5e1");
+    ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.fillStyle = "#0f172a";
+    ctx.font = `800 22px ${fontFam}`;
+    ctx.fillText("Daglig träningshistorik (UTC)", PAD + 20, baseH + 22);
+    ctx.font = `600 18px ${fontFam}`;
+    if (!hist.length) ctx.fillText("Ingen historik sparad än.", PAD + 20, baseH + 58);
+    histShown.forEach(([date, count], i) => {
+      const x = PAD + 20 + Math.floor(i / histRows) * ((W - 2 * PAD) / 2);
+      ctx.fillText(`${date}:  ${count} ${count === 1 ? "fråga" : "frågor"}`, x, baseH + 58 + (i % histRows) * 28);
+    });
+  }
   return canvas;
 }
 
