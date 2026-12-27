@@ -450,6 +450,10 @@
     .app-container.is-golden-theme .session-watermark {
       color:rgba(146, 64, 14, 0.38);
     }
+    .session-watermark.is-left {
+      left:0.65rem;
+      right:auto;
+    }
     .mini-fireworks-layer {
       position:absolute;
       inset:0;
@@ -2228,6 +2232,7 @@
     </div>
   </section>
 
+  <div id="file-modified-watermark" class="session-watermark is-left" aria-hidden="true"></div>
   <div id="session-watermark" class="session-watermark" aria-hidden="true"></div>
   <div id="mini-fireworks-layer" class="mini-fireworks-layer" aria-hidden="true"></div>
 </main>
@@ -6911,10 +6916,23 @@ function generateSessionId() {
   return `ID:${code.slice(0, 3)}-${code.slice(3)}`;
 }
 
+// När HTML-filen senast ändrades på servern (HTTP-headern Last-Modified).
+// Saknas headern ger webbläsaren aktuell tid, och då visas "datum saknas".
+const FILE_MODIFIED_LABEL = (() => {
+  const d = new Date(document.lastModified);
+  if (isNaN(d) || Math.abs(Date.now() - d) < 5000) return "datum saknas";
+  const p = (n) => String(n).padStart(2, "0");
+  return `v${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+})();
+
 function refreshSessionId() {
   state.sessionId = generateSessionId();
   const el = $("session-watermark");
-  if (el) el.textContent = state.sessionId;
+  // Spelomgångens startdatum i UTC (ÅÅÅÅ-MM-DD), sätts vid varje ny omgång
+  const startDate = new Date().toISOString().slice(0, 10);
+  if (el) el.textContent = `${startDate} · ${state.sessionId}`;
+  const fileEl = $("file-modified-watermark");
+  if (fileEl) fileEl.textContent = FILE_MODIFIED_LABEL;
 }
 
 function pauseGame() {
