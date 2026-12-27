@@ -6452,7 +6452,8 @@ function showPostCalIntro() {
   const shareHintEl = $("postcal-share-hint");
   if (shareHintEl) {
     shareHintEl.classList.toggle("is-on", shareCount > 0);
-    shareHintEl.innerHTML = shareCount > 0      ? `<span class="postcal-share-hint-emoji" aria-hidden="true">📤</span><span class="postcal-share-hint-text">Du kan när som helst dela resultatet med ${shareCount === 1 ? "knappen" : "knapparna"} nedan och sedan köra vidare.</span>`
+    shareHintEl.innerHTML = shareCount > 0
+      ? `<span class="postcal-share-hint-emoji" aria-hidden="true">📤</span><span class="postcal-share-hint-text">Du kan när som helst dela resultatet med ${shareCount === 1 ? "knappen" : "knapparna"} nedan och sedan köra vidare.</span>`
       : "";
   }
 
