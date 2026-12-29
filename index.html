@@ -2038,6 +2038,27 @@
       color:#334155;
     }
   </style>
+<style>
+.rw-shelf{margin:.4rem 0;padding:.5rem;border:1px solid #e2e8f0;border-radius:.75rem;text-align:center;font-size:.72rem}
+.rw-row{display:grid;grid-template-columns:repeat(7,1fr);gap:.2rem;margin-top:.3rem}
+.rw-row button{font-size:1.25rem;border:2px solid transparent;border-radius:.5rem;background:#f1f5f9;padding:.2rem 0}
+.rw-row button.locked{filter:grayscale(1);opacity:.35}
+.rw-row button.claim{opacity:.8;border-color:#f59e0b;border-style:dashed}
+.rw-row button.on{border-color:#2563eb;background:#eff6ff}
+.rw-pet{position:absolute;bottom:0;font-size:2rem;pointer-events:none;text-align:center;line-height:1}
+.rw-left{left:.1rem;bottom:-.15rem}.rw-friend{position:relative;display:inline-block}.rw-friend i{position:absolute;left:0;right:0;font-style:normal;font-size:.6em}.rw-glasses{top:.3em}.rw-hat{top:-.8em}.rw-cfg{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between;margin:.35rem 0;font-size:.8rem}.rw-cfg>label:first-child{flex-basis:100%}.rw-cfg select{width:auto}.rw-right{right:.2rem;bottom:-3rem}.rw-friends span{margin-right:.15rem}.rw-dragon{display:block;pointer-events:auto;background:none;border:0;font-size:2rem}.rw-pet small{display:block;font-size:.65rem}
+.rw-hop{animation:rwHop .6s}@keyframes rwHop{40%{transform:translateY(-10px)}}
+.rw-fly{position:absolute;pointer-events:none;font-size:1.1rem;animation:rwFly .9s ease-out forwards}
+@keyframes rwFly{to{transform:translate(var(--x),var(--y));opacity:0}}
+#rw-aurora{position:absolute;left:0;right:0;top:0;height:2.8rem;pointer-events:none;z-index:5;border-radius:inherit;
+background:linear-gradient(90deg,#34d399,#818cf8,#c084fc,#2dd4bf,#34d399);background-size:200% 100%;
+-webkit-mask-image:linear-gradient(#000,transparent);mask-image:linear-gradient(#000,transparent);opacity:.45;animation:rwAur 12s linear infinite}
+@keyframes rwAur{to{background-position:200% 0}}
+body.rw-rainbow .inline-answer-box{border-color:var(--neon)!important;box-shadow:0 0 10px var(--neon),inset 0 0 8px var(--neon)!important}
+.rw-pick{display:flex;gap:.4rem;justify-content:center}.rw-pick button{flex:1;font-size:1.6rem;padding:.4rem;border:2px solid #cbd5e1;border-radius:.6rem;background:#fff;color:#1e293b}
+.rw-pick small{display:block;font-size:.7rem}.rw-pick button.on{border-color:#2563eb;background:#eff6ff}
+#rw-dragon{font-size:2rem;background:none;border:0}
+</style>
 </head>
 <body>
 
@@ -5251,7 +5272,7 @@ function renderCurrentQuestion() {
 
 function renderVisualHelp() {
   const is100 = state.helpViewMode === "grid100";
-  const iconObj = state.helpCurrentIcon || HELP_ICONS[0];
+  const iconObj = window.rwPickIcon?.() || state.helpCurrentIcon || HELP_ICONS[0];
   $("toggle-help-mode-btn").classList.toggle("active", is100);
   $("toggle-help-mode-btn").textContent = is100 ? `${iconObj.emoji} Figurer` : "🔢 100-ruta";
   $("help-box-label").textContent = is100 ? "100-ruta (tryck för rad/kolumn)" : `Räkna ${iconObj.plural}`;
@@ -6991,6 +7012,7 @@ function syncPause() {
 }
 
 function restartGame() {
+  window.rwReset?.();
   refreshSessionId();
   if (typeof state === "object" && state) { state.levelSwitchedOnCurrent = false; state.leveledDownShimmerActive = false; }
   clearTimeout(runtime.nextTimer); clearTimeout(runtime.wrongFlashTimer); clearInterval(runtime.timedTicker); clearInterval(runtime.comboTicker);
@@ -8020,6 +8042,238 @@ init();
     };
     ["pointerup", "pointercancel", "pointerleave"].forEach((t) => document.addEventListener(t, release, true));
   })();
+</script>
+<script>
+(function(){
+// Fasta belöningar: nivå 1, 5 och 6. Sprites (kompisar och assessoarer) styrs av inställningen Sprites (URL: spr, sprm).
+const S={owl:["🦉","Ugglan",2],robot:["🤖","Roboten",3],alien:["👽","Alien",3],pixel:["👾","Pixelmonstret",4],ghost:["👻","Spöket",4],glasses:["🕶️","Solglasögon"],hat:["🎩","Hatt"]};
+const isAcc=k=>k==="glasses"||k==="hat";
+const defaults=()=>{const c={mode:"r"};for(const k in S)c[k]={on:1,level:isAcc(k)?0:S[k][2],trig:"s",val:isAcc(k)?3:1};return c;};
+const encode=c=>Object.keys(S).map(k=>k+":"+[c[k].on,c[k].level,c[k].trig,c[k].val].join(".")).join(",");
+function decode(t,m){
+  const c=defaults();if(m==="d")c.mode="d";
+  String(t||"").split(",").forEach(p=>{const [k,v]=p.split(":");if(!S[k]||!v)return;
+    const [o,l,tr,n]=v.split("."),x=c[k];x.on=+o?1:0;if(+l>=0&&+l<=7)x.level=+l;if(["s","p","g","t"].includes(tr))x.trig=tr;if(+n>=0&&+n<=9)x.val=+n;});
+  return c;
+}
+const fromUrl=()=>{const q=new URLSearchParams(location.search);return decode(q.get("spr"),q.get("sprm"));};
+let cfg=fromUrl(),draft=null;
+const R={
+1:["Hjälpfigurer",[["🎮","Gaming"],["🏀","Sport"],["💎","Skatter"]]],
+5:["Fyrverkeri",[["⚡","Blixtar"],["☄️","Kometer"],["⭐","Stjärnor"]]],
+6:["Norrsken",[["🌌","Klassiskt",0],["❄️","Isblått",60],["🪐","Magenta",150]]]};
+const fresh=()=>({queue:[],found:[],order:[],owned:{},off:{},wins:{},extra:0,slot:{}});
+let d=fresh(),current=null,choice=0,newFigures=false;
+const on=k=>(k in d.owned||d.found.includes(k))&&!d.off[k];
+const variant=k=>R[k][1][d.owned[k]||0];
+const inQueue=id=>d.queue.some(p=>p.ids&&p.ids.includes(id));
+const front=id=>{d.order=[id,...d.order.filter(x=>x!==id)];};
+const fits=(id,l)=>!cfg[id].level||cfg[id].level===l;
+const shown=(acc,l)=>d.order.find(id=>isAcc(id)===acc&&on(id)&&(acc||fits(id,l)));
+
+const app=document.querySelector(".app-container");
+const make=(parent,cls,tag="div")=>{const e=document.createElement(tag);e.className=cls;parent.appendChild(e);return e;};
+const stage=$("question-text").parentElement;stage.style.position="relative";
+const crew=make(stage,"rw-pet rw-left"),friend=make(crew,"rw-friend"),talk=make(crew,"","small");
+const aurora=make(app,"");aurora.id="rw-aurora";
+const baseIcons=HELP_ICONS.slice();
+const sets=[[["🎮","spelkontrollerna"],["🎧","hörlurarna"]],[["🏀","basketbollarna"],["⚽","fotbollarna"]],[["💎","diamanterna"],["💰","pengapåsarna"]]].map(x=>x.map(([emoji,plural])=>({emoji,plural})));
+window.rwPickIcon=()=>{
+  if(!newFigures||!on("1"))return null;
+  newFigures=false;return state.helpCurrentIcon=sets[d.owned["1"]][0];
+};
+function apply(){
+  const l=getUserVisibleLevel(),c=shown(false,l),a=c&&shown(true,l);
+  friend.innerHTML=c?S[c][0]+(a?'<i class="rw-'+a+'">'+S[a][0]+"</i>":""):"";
+  if(!c)talk.textContent="";
+  aurora.classList.toggle("hidden",!on("6"));
+  if(on("6"))aurora.style.filter="hue-rotate("+variant("6")[2]+"deg)";
+  HELP_ICONS.splice(0,HELP_ICONS.length,...baseIcons,...(on("1")?sets[d.owned["1"]]:[]));
+}
+
+// Paket med samma villkor blir ett paket där man väljer
+function queueSprites(ids){
+  const groups={};
+  ids.filter(id=>!d.found.includes(id)&&!inQueue(id)).forEach(id=>{
+    const x=cfg[id];(groups[[isAcc(id),x.level,x.trig,x.val]]||=[]).push(id);});
+  Object.values(groups).forEach(g=>d.queue.push({ids:g}));
+}
+const active=trig=>Object.keys(S).filter(k=>cfg[k].on&&cfg[k].trig===trig);
+function checkGreen(){
+  const me=getUserVisibleLevel();
+  const ok=trig=>active(trig).filter(k=>{
+    if(!fits(k,me))return false;
+    return trig==="g"?isLevelMastered(me):getActiveLevels().filter(l=>l<=me).every(isLevelMastered);
+  });
+  queueSprites([...ok("g"),...ok("t")]);
+}
+function win(level){
+  const n=d.wins[level]=(d.wins[level]||0)+1,total=Object.values(d.wins).reduce((a,b)=>a+b,0);
+  if(R[level]&&n===1&&!(level in d.owned))d.queue.push({key:String(level)});
+  const hits=acc=>active("s").filter(k=>isAcc(k)===acc&&fits(k,level)&&cfg[k].val===(acc||cfg[k].level?n:total));
+  queueSprites(hits(false));
+  // Assessoarer räknas per nivå och kräver en kompis att sitta på
+  if(Object.keys(S).some(k=>!isAcc(k)&&fits(k,level)&&(d.found.includes(k)||inQueue(k))))queueSprites(hits(true));
+}
+// Sprites i egna paket: plats i paketordningen (0 = slumpad plats 1–6)
+function dueSprites(){
+  const next=(state.openedGiftsHistory||[]).length+d.extra+1,me=getUserVisibleLevel();
+  return active("p").filter(k=>fits(k,me)&&!d.found.includes(k)&&!inQueue(k)&&next>=(cfg[k].val||(d.slot[k]||=1+Math.floor(Math.random()*6))));
+}
+
+function show(p,items,opts){
+  current=p;choice=0;
+  state.celebrationAction="reward";
+  showCelebrationView({isGift:true,trophyText:"🎁",...opts,
+    descHtml:'<div class="rw-pick">'+items.map((v,i)=>'<button type="button" data-i="'+i+'"><span style="display:inline-block;filter:hue-rotate('+(v[2]||0)+'deg)">'+v[0]+"</span><small>"+v[1]+"</small></button>").join("")+"</div>"});
+  const btns=$("celeb-desc").querySelectorAll("[data-i]");
+  const mark=()=>btns.forEach((b,i)=>b.classList.toggle("on",i===choice));
+  btns.forEach((b,i)=>b.onclick=()=>{choice=i;mark();});
+  if(p.edit&&p.key)choice=d.owned[p.key];
+  mark();
+}
+function openPack(p){
+  show(p,p.key?R[p.key][1]:p.ids.map(k=>S[k]),{title:"BELÖNINGSPAKET!",subtitle:p.key?R[p.key][0]:isAcc(p.ids[0])?"Assessoar":"Kompis",okText:"Lås upp",noText:"Spela senare"});
+}
+function openEdit(id){
+  const key=R[id]?id:null;
+  show({edit:true,key,ids:key?null:[id],id},key?R[id][1]:[S[id]],{title:"Din belöning",subtitle:key?R[id][0]:S[id][1],okText:d.off[id]?"Sätt på":"Välj",noText:d.off[id]?"Avbryt":"Stäng av"});
+}
+function close(){state.celebrationAction=null;apply();renderFinalSummary();}
+const okBtn=$("celeb-ok-btn"),noBtn=$("celeb-no-btn"),oOk=okBtn.onclick,oNo=noBtn.onclick;
+okBtn.onclick=function(e){
+  if(state.celebrationAction!=="reward")return oOk.call(this,e);
+  const p=current,id=p.key||p.ids[choice];
+  if(p.key){d.owned[id]=choice;if(id==="1")newFigures=true;}
+  else{p.ids.forEach(k=>{if(!d.found.includes(k))d.found.push(k);});front(id);}
+  delete d.off[id];d.queue=d.queue.filter(x=>x!==p);close();
+};
+noBtn.onclick=function(e){
+  if(state.celebrationAction!=="reward")return oNo.call(this,e);
+  if(current.edit&&!d.off[current.id])d.off[current.id]=true;
+  close();
+};
+const oIntro=showGiftIntroScreen;
+showGiftIntroScreen=function(reward,isReplay){
+  if(!isReplay&&state.giftsAvailable>0){
+    const due=dueSprites();
+    if(due.length){
+      queueSprites(due);d.extra++;
+      state.giftsAvailable--;
+      if(cfg.mode==="r")state.giftsOpenedCount=(state.giftsOpenedCount||0)+1;
+      return openPack(d.queue[d.queue.length-1]);
+    }
+  }
+  return oIntro.apply(this,arguments);
+};
+const oMeter=renderGiftMeter;
+renderGiftMeter=function(){
+  checkGreen();
+  oMeter.apply(this,arguments);
+  const card=$("gift-meter-card"),next=d.queue[0],mine=[...Object.keys(d.owned),...d.found];
+  if(!next&&!mine.length)return;
+  card.classList.remove("hidden");
+  if(next){
+    card.classList.remove("is-locked");
+    $("gift-box-emoji").innerHTML="🎁";$("gift-lock-pin").classList.add("hidden");
+    $("gift-meter-title").textContent="Belöningspaket redo!";
+    $("gift-meter-fill").style.width="100%";$("gift-meter-sub").textContent="";
+    const btn=$("open-gift-btn");btn.classList.remove("hidden");btn.textContent="🎁 Öppna!";btn.onclick=()=>openPack(next);
+  }
+  if(!mine.length)return;
+  const hist=$("gift-history-btn"),menu=$("gift-history-menu");
+  if(!(state.openedGiftsHistory||[]).length){hist.innerHTML="Tidigare 🎁 ▾";menu.innerHTML="";}
+  hist.classList.remove("hidden");
+  hist.onclick=e=>{e.stopPropagation();hist.setAttribute("aria-expanded",String(!menu.classList.toggle("hidden")));};
+  mine.forEach(id=>{
+    const v=R[id]?variant(id):S[id],b=make(menu,"level-dropdown-item","button");b.type="button";
+    b.textContent=v[0]+" "+v[1]+(d.off[id]?" (av)":"");
+    b.onclick=e=>{e.stopPropagation();menu.classList.add("hidden");openEdit(id);};
+  });
+};
+const hop=e=>{e.classList.remove("rw-hop");void e.offsetWidth;e.classList.add("rw-hop");};
+function say(t){if(friend.innerHTML){talk.textContent=t;hop(friend);}}
+const oCorrect=handleCorrectAnswer;
+handleCorrectAnswer=function(){
+  const clean=state.currentAttempts===1&&!state.helpUsedOnCurrent;
+  oCorrect.apply(this,arguments);
+  say(clean?["Snyggt.","Den satt!","Stabilt."][state.totalAnswered%3]:"Du gav inte upp.");
+  checkGreen();
+};
+const oWrong=handleWrongAnswer;
+handleWrongAnswer=function(){oWrong.apply(this,arguments);say("Kör igen.");};
+const oFire=triggerMiniFireworks;
+triggerMiniFireworks=function(){
+  oFire.apply(this,arguments);
+  if(!on("5")||!settings.fireworksEnabled)return;
+  const t=document.querySelector(".inline-answer-box, .inline-blank")||$("question-text");
+  const a=app.getBoundingClientRect(),r=t.getBoundingClientRect();
+  for(let i=0;i<8;i++){
+    const e=make(app,"rw-fly");e.textContent=variant("5")[0];
+    e.style.left=(r.left-a.left+r.width/2)+"px";e.style.top=(r.top-a.top)+"px";
+    e.style.setProperty("--x",Math.cos(i*Math.PI/4)*70+"px");e.style.setProperty("--y",Math.sin(i*Math.PI/4)*70+"px");
+    setTimeout(()=>e.remove(),950);
+  }
+};
+const oScreen=setScreen;
+setScreen=function(){oScreen.apply(this,arguments);apply();};
+const oView=showCelebrationView;
+showCelebrationView=function(o){
+  if(o&&!getActiveLevels().includes(7))o={...o,
+    descHtml:(o.descHtml||"").replace(/<strong>[^<]*Din nya titel[^<]*<\/strong>/,""),
+    subtitle:(o.subtitle||"").replace(/MÄSTARE! Nivå 7 är klarad!/,"Alla nivåer klarade!")};
+  return oView.call(this,o);
+};
+const oTimed=finishTimedGame;
+finishTimedGame=function(aborted){
+  const g=state.currentGiftChallenge;
+  if(!aborted&&state.mode==="timed"&&state.isGiftChallenge&&g&&g.actionType==="race"
+     &&(g.openedAtLevel||g.maxLvl)===getUserVisibleLevel())win(getUserVisibleLevel());
+  oTimed.apply(this,arguments);
+};
+
+function renderSprites(){
+  const opt=(k,f,label,list)=>'<label>'+label+' <select class="settings-input" data-k="'+k+'" data-f="'+f+'">'+list.map(([v,t])=>'<option value="'+v+'"'+(String(draft[k][f])===String(v)?" selected":"")+">"+t+"</option>").join("")+"</select></label>";
+  const nums=[1,2,3,4,5,6,7,8,9].map(n=>[n,n]);
+  const row=k=>{const x=draft[k];return '<div class="rw-cfg"><label><input type="checkbox" data-k="'+k+'" data-f="on"'+(x.on?" checked":"")+"> "+S[k][0]+" "+S[k][1]+"</label>"
+    +(isAcc(k)?"":opt(k,"level","Nivå",[[0,"Alla"],...nums.slice(0,7)]))
+    +opt(k,"trig","Hittas",[["s","Vid seger nr"],["p","Eget paket"],["g","Nivån grön"],["t","Grönt t.o.m. nivån"]])
+    +(x.trig==="s"?opt(k,"val","Nr",nums):x.trig==="p"?opt(k,"val","Plats",[[0,"Slump"],...nums]):"")+"</div>";};
+  view.innerHTML='<div class="settings-group"><span class="settings-group-title">Nivåkompisar</span>'+Object.keys(S).filter(k=>!isAcc(k)).map(row).join("")
+    +'</div><div class="settings-group"><span class="settings-group-title">Assessoarer</span>'+Object.keys(S).filter(isAcc).map(row).join("")
+    +'</div><div class="settings-group"><span class="settings-group-title">Eget paket</span><div class="rw-cfg"><select class="settings-input" id="rw-mode"><option value="r">Ersätter mini-spelet</option><option value="d"'+(draft.mode==="d"?" selected":"")+">Fördröjer mini-spelet</option></select></div></div>";
+  view.querySelectorAll("[data-k]").forEach(e=>e.onchange=()=>{
+    const {k,f}=e.dataset,x=draft[k];
+    x[f]=e.type==="checkbox"?+e.checked:f==="trig"?e.value:+e.value;
+    if(f==="trig"){x.val=x.trig==="s"?1:0;renderSprites();}
+    updateShareLinksUI();
+  });
+  $("rw-mode").onchange=e=>{draft.mode=e.target.value;updateShareLinksUI();};
+}
+const view=document.createElement("div");view.id="settings-view-sprites";view.className="settings-view hidden";
+$("settings-view-mixed").before(view);
+const last=document.querySelector('[data-detail-view="minigames"]'),item=last.cloneNode(true);
+item.dataset.detailView="sprites";item.dataset.detailTitle="👾 Sprites";
+item.querySelector(".md-menu-icon").textContent="👾";item.querySelector(".md-menu-title").textContent="Sprites";
+item.querySelector(".md-menu-summary").remove();last.after(item);
+const copy=c=>decode(encode(c),c.mode);
+item.onclick=()=>{draft=draft||copy(cfg);renderSprites();showSettingsView("sprites","👾 Sprites");};
+const oUrl=buildShareUrlForConfig;
+buildShareUrlForConfig=function(){
+  const u=new URL(oUrl.apply(this,arguments),location.href),c=draft||cfg;
+  u.searchParams.delete("spr");u.searchParams.delete("sprm");
+  if(encode(c)!==encode(defaults()))u.searchParams.set("spr",encode(c));
+  if(c.mode==="d")u.searchParams.set("sprm","d");
+  return u.href;
+};
+const tap=(id,before,after)=>{const b=$(id),old=b.onclick;b.onclick=function(e){before&&before();old&&old.call(this,e);after&&after();};};
+tap("save-settings-btn",()=>{if(draft)cfg=draft;draft=null;});
+tap("close-modal-btn",()=>{draft=null;});
+tap("reset-default-btn",()=>{draft=defaults();},()=>updateShareLinksUI());
+tap("reset-share-btn",()=>{draft=fromUrl();},()=>updateShareLinksUI());
+window.rwReset=()=>{d=fresh();newFigures=false;talk.textContent="";apply();};
+apply();
+})();
 </script>
 </body>
 </html>
